@@ -141,10 +141,10 @@ jobs:
         run: cargo test -p stickshift-render --features stickshift-render/precompiled-shaders
 
   # The engine in the browser: every crate but the Metal renderer (the WebGPU one
-  # and the browser host included) builds for wasm32 and lints clean there, the
-  # loop runs as WebAssembly (under Node), clock, physics and audio included, and
-  # the browser host runs a game in headless Chrome. Nothing here needs macOS, so it
-  # runs on Linux.
+  # and the browser host included) builds for wasm32 and lints clean there, and the
+  # loop runs as WebAssembly (under Node), clock, physics and audio included.
+  # Nothing here needs macOS, so it runs on Linux; the `browser` job runs a game in
+  # a real browser.
   wasm:
     name: wasm32 (browser)
     runs-on: ubuntu-latest
@@ -211,18 +211,47 @@ jobs:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
         run: cargo test -p stickshift-core --no-default-features --target wasm32-unknown-unknown --test wasm
 
-      # The browser host's tests, in the runner's headless Chrome and its matching
-      # ChromeDriver. The runner has no GPU, so WebGPU is Chrome's software adapter
-      # (SwiftShader); where there is none, the rendering tests say so and skip.
+  # The browser host in a real browser: its tests run in the runner's headless
+  # Chrome, with the ChromeDriver installed beside it. Chrome's WebGPU runs on the
+  # runner's Metal device, so this is macOS: the Linux runner has only Chrome's
+  # software adapter (SwiftShader), which hands out adapters unreliably. A missing
+  # WebGPU fails the tests here rather than skipping them.
+  browser:
+    name: headless Chrome (macOS)
+    runs-on: macos-latest
+    env:
+      STICKSHIFT_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (rust-toolchain.toml) and the wasm32 target
+        run: |
+          rustup toolchain install --no-self-update
+          pinned=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -q " $pinned " || { echo "rustc is not the pinned $pinned"; exit 1; }
+          rustup target add wasm32-unknown-unknown
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+
+      # As in the wasm job: the runner Cargo.lock's wasm-bindgen pins, checked by hash.
+      - name: Install wasm-bindgen-test-runner
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          f="wasm-bindgen-$v-aarch64-apple-darwin"
+          url="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/$f.tar.gz"
+          curl -fsSLO "$url"
+          sum=$(curl -fsSL "$url.sha256sum" | cut -d' ' -f1)
+          echo "$sum  $f.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$f.tar.gz"
+          echo "$PWD/$f" >> "$GITHUB_PATH"
+
       - name: Run a game in headless Chrome
         env:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
         run: |
-          cat > crates/stickshift-web/webdriver.json <<'JSON'
-          {"goog:chromeOptions": {"args": ["--enable-unsafe-webgpu", "--enable-features=Vulkan",
-            "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader", "--disable-vulkan-surface",
-            "--ignore-gpu-blocklist"]}}
-          JSON
-          google-chrome --version
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+          "$CHROMEWEBDRIVER/chromedriver" --version
           CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" \
             cargo test -p stickshift-web --target wasm32-unknown-unknown --test browser -- --nocapture

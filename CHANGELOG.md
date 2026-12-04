@@ -47,6 +47,8 @@ API**.
 - In a browser, `SettingsStore` keeps the graphics settings in `localStorage`, under the
   `NSUserDefaults` keys and with a suite as a key prefix.
 - `WebGpuRenderer::from_canvas` builds the WebGPU renderer for a page's canvas without naming `wgpu`.
+  In a browser, a dropped `WebGpuRenderer` destroys its device. Its GPU memory is then freed at once
+  rather than whenever the garbage collector runs (wgpu frees nothing on drop there).
 - `Audio::load_bytes` loads a sound from its file's bytes, for a host with no filesystem (a browser
   fetches its sounds) or one that embeds them. It shares `Audio::load`'s cache, keyed by name.
 

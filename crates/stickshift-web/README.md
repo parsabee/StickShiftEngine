@@ -77,7 +77,9 @@ They cover:
 - a lit, shadowed, textured scene's pixels.
 
 `webdriver.json` turns WebGPU on in headless Chrome. Without WebGPU the rendering tests skip. Set
-`STICKSHIFT_REQUIRE_GPU=1` at build time to make that a failure.
+`STICKSHIFT_REQUIRE_GPU=1` at build time to make that a failure, as CI does: it runs them on macOS,
+where Chrome's WebGPU has the runner's Metal device. Chrome's software adapter (SwiftShader) hands
+out adapters too unreliably to test against.
 
 ## Dependencies
 

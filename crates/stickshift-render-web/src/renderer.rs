@@ -961,6 +961,18 @@ impl WebGpuRenderer {
     }
 }
 
+/// In a browser, dropping a `wgpu` object frees nothing: its GPU memory goes
+/// when JavaScript's garbage collector collects it, which may be much later. A
+/// page that stops a game and starts another would hold both games' textures
+/// and shadow map meanwhile. So a dropped renderer destroys its device, which
+/// frees everything it made at once. Natively, dropping frees it already.
+#[cfg(target_arch = "wasm32")]
+impl Drop for WebGpuRenderer {
+    fn drop(&mut self) {
+        self.device.destroy();
+    }
+}
+
 impl RenderDevice for WebGpuRenderer {
     fn create_mesh(&mut self, data: &MeshData<'_>) -> MeshHandle {
         let textured =
