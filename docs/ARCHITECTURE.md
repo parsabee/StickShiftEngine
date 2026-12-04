@@ -123,7 +123,7 @@ frame; a sun that stands still keeps its map bit for bit. On a TBDR GPU the map 
 one depth attachment that must be **stored** (the MSAA scene targets are resolved in-tile and
 discarded), which the backend asserts. Receivers are biased by their own triangle's plane plus a
 constant 2 cm, and filtered with 4×4 tent PCF. The fitting and bias math is GPU-free and unit-tested
-in `stickshift-render/src/shadow.rs`; a new shadow pixel-hash proves occlusion by re-rendering with the
+in `stickshift-render-shared/src/shadow.rs`; a new shadow pixel-hash proves occlusion by re-rendering with the
 casters disabled. A GPU-less runner never constructs the Metal backend, so it never reaches the pass.
 
 **Point and spot lights, and emission.** Next to the one sun, a frame can add up to 256 point and
@@ -171,6 +171,7 @@ stickshift-engine/
 │   ├── stickshift-camera        # camera + controller math                (refactor)
 │   ├── stickshift-scene         # hecs World + PhysicsWorld + streaming   (refactor)
 │   ├── stickshift-render-api    # RenderDevice/FrameRecorder traits       (new seam)
+│   ├── stickshift-render-shared # CPU side every render backend shares    (new)
 │   ├── stickshift-render        # raw-Metal impl of stickshift-render-api      (refactor)
 │   ├── stickshift-core          # app/lifecycle + platform (#[cfg])       (refactor)
 │   ├── stickshift-assets        # glTF + textures                         (new)
@@ -324,7 +325,7 @@ every cluster the box overlaps; a lit fragment finds its cluster from its pixel 
 shades only that list.
 This fits a tile-based GPU: the scene stays one forward pass with MSAA resolved in tile memory, with
 no G-buffer to write out and read back and no depth pre-pass. The binning is plain CPU arithmetic in
-`stickshift-render/src/lights.rs`, conservative by construction (a light may be listed where it
+`stickshift-render-shared/src/lights.rs`, conservative by construction (a light may be listed where it
 contributes nothing, never left out where it contributes), and a property test checks that against
 the shader's own cluster formula. A GPU test does the same end to end: every pixel the seam's
 `Light::radiance_at` says is lit is lit, and every pixel out of reach is byte-identical to the frame
@@ -376,7 +377,7 @@ lying flat in the horizontal plane, turned to the heading its emitter pointed wh
 which the spawn kernel stores with the particle: marks on the ground. Additive particles need
 no ordering; alpha particles draw in spawn order, unsorted.
 
-**Planned on the CPU.** What the CPU does is plain arithmetic in `stickshift-render/src/particles.rs`,
+**Planned on the CPU.** What the CPU does is plain arithmetic in `stickshift-render-shared/src/particles.rs`,
 tested without a device: the emitter table (generational handles; a destroyed emitter's slot is
 kept until its last particle dies, since the draw reads its params), turning bursts and rates into
 spawn batches (a rate carries its fractional particle to the next frame, and its particles are

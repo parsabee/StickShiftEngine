@@ -1,0 +1,18 @@
+[package]
+name = "stickshift-render-shared"
+description = "The platform-free CPU side of Stick Shift Engine's renderers: light binning, shadow fitting, particle scheduling, uniform layouts, mesh de-indexing and handle registries."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+# No GPU API here, by design: each backend crate below the render seam depends on
+# this one and adds its own (`metal` in `stickshift-render`). That keeps what the
+# CPU decides about a frame identical across backends, and testable with no GPU.
+[dependencies]
+stickshift-math.workspace = true
+stickshift-render-api.workspace = true

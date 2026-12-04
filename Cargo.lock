@@ -2259,6 +2259,7 @@ dependencies = [
  "stickshift-camera",
  "stickshift-math",
  "stickshift-render-api",
+ "stickshift-render-shared",
 ]
 
 [[package]]
@@ -2267,6 +2268,14 @@ version = "0.3.0"
 dependencies = [
  "stickshift-camera",
  "stickshift-math",
+]
+
+[[package]]
+name = "stickshift-render-shared"
+version = "0.3.0"
+dependencies = [
+ "stickshift-math",
+ "stickshift-render-api",
 ]
 
 [[package]]

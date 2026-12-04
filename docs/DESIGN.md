@@ -80,6 +80,7 @@ graph LR
     scene["stickshift-scene"]
     assets["stickshift-assets"]
     audio["stickshift-audio"]
+    rendershared["stickshift-render-shared"]
     render["stickshift-render"]
     core["stickshift-core"]
     game["a game crate"]
@@ -91,7 +92,8 @@ graph LR
     renderapi --> math & camera
     scene --> math & ecs & physics
     assets --> math & ecs & renderapi
-    render --> math & camera & renderapi & metal
+    rendershared --> math & renderapi
+    render --> math & camera & renderapi & rendershared & metal
     core --> math & ecs & camera & scene & renderapi & perf & audio
     game --> core & scene & ecs & camera & assets & math & renderapi & render
 
@@ -413,7 +415,7 @@ past the fog. The frustum slice is enclosed in a sphere and snapped to whole sha
 default fit on the 4096² map), so it
 follows the camera without shimmering; its direction is the seam-driven sun's, and each frame's fit
 carries the last one's orientation over, so a moving sun turns the map without rolling it. Receivers are biased by
-their own triangle's plane plus a constant 2 cm (see `stickshift-render/src/shadow.rs`). Bloom is
+their own triangle's plane plus a constant 2 cm (see `stickshift-render-shared/src/shadow.rs`). Bloom is
 not implemented.
 
 Point and spot lights use clustered forward shading: a lit fragment finds its cluster (screen tile
@@ -428,7 +430,7 @@ before they existed (every pre-existing pixel hash is unchanged). See
 
 | Invariant | Where | Enforced by |
 |---|---|---|
-| No Metal above the seam | `stickshift-render-api` (and so everything that only depends on it) | CI `cargo tree -p stickshift-render-api \| grep metal` firewall |
+| No Metal above the seam | `stickshift-render-api` (and so everything that only depends on it), and `stickshift-render-shared` below it | CI `cargo tree -p stickshift-render-api \| grep metal` firewall, and the same for `stickshift-render-shared` |
 | No game types in engine crates | `stickshift-core`, `-scene`, `-ecs`, `-assets`, `-audio` | self-scanning boundary tests in each |
 | Rendered output unchanged across a refactor | `stickshift-render` | offscreen **pixel-hash** tests (re-bless w/ justification) |
 | Zero per-frame GPU allocations | `stickshift-render` | `allocation_count()` asserted `== 0` on the frame path |

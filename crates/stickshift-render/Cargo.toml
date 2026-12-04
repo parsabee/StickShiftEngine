@@ -39,6 +39,9 @@ unexpected_cfgs = { level = "allow", check-cfg = ['cfg(cargo_clippy)'] }
 [dependencies]
 stickshift-math.workspace = true
 stickshift-render-api.workspace = true
+# The CPU side every backend shares: light binning, shadow fitting, particle
+# scheduling, uniform layouts, de-indexing, registries.
+stickshift-render-shared.workspace = true
 metal.workspace = true
 block.workspace = true
 objc.workspace = true

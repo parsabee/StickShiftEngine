@@ -219,6 +219,7 @@ The workspace is the engine's `crates/stickshift-*`. The layout follows [docs/AR
 |---|---|
 | [`stickshift-core`](crates/stickshift-core) | Application lifecycle and the engine/game boundary: the `Game` trait, `EngineCtx`, the fixed-timestep loop, input, and the windowed (winit) and headless drivers |
 | [`stickshift-render-api`](crates/stickshift-render-api) | Backend-agnostic render seam: `RenderDevice` / `FrameRecorder` traits, opaque handles, descriptors, sun/sky and 2D overlay types, and a `NullRenderer` test double. Never depends on `metal` |
+| [`stickshift-render-shared`](crates/stickshift-render-shared) | The CPU side every render backend shares: light binning, shadow fitting, particle scheduling, uniform layouts, mesh de-indexing and handle registries. No GPU API |
 | [`stickshift-render`](crates/stickshift-render) | Raw-Metal implementation of the seam: rasterization pipeline, look stack, shadow maps, clustered point and spot lights, GPU particles, offscreen rendering and pixel read-back |
 | [`stickshift-assets`](crates/stickshift-assets) | Static glTF import and asset cache (metal-free) |
 | [`stickshift-audio`](crates/stickshift-audio) | Audio over `kira`: load-once sounds, one-shot playback, looping music, master volume |

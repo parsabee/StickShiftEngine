@@ -6,7 +6,7 @@
 //!
 //! This module is **pure math** — no Metal types — so everything that decides
 //! *where* the shadow map looks and *how* its lookups are biased is unit-tested
-//! without a GPU. The backend ([`crate::backend`]) owns the Metal side: the depth
+//! without a GPU. The backend (`stickshift-render`'s `backend`) owns the Metal side: the depth
 //! texture, the depth-only caster pipeline, and the pass itself.
 //!
 //! # Pass order

@@ -20,6 +20,15 @@ API**.
 - `Audio::load_bytes` loads a sound from its file's bytes, for a host with no filesystem (a browser
   fetches its sounds) or one that embeds them. It shares `Audio::load`'s cache, keyed by name.
 
+### Changed
+
+- **The renderer's CPU side is its own crate, `stickshift-render-shared`:** light binning
+  (`lights`), shadow fitting (`shadow`), particle scheduling (`particles`), the vertex and uniform
+  layouts (`vertex`), de-indexing (`deindex`) and the handle registries (`registry`). None of it
+  uses a GPU API, so a second backend shares it rather than repeating it. `stickshift-render`
+  re-exports each module under its old path, so `stickshift_render::lights` and the rest still
+  resolve, and the Metal backend renders exactly as before (its pixel hashes are unchanged).
+
 ### Fixed
 
 - The windowed runner builds on targets other than macOS: the stand-in for the Graphics menu there

@@ -49,7 +49,7 @@
 //!   reaches it sooner; a light that no longer fits is **dropped whole** (never
 //!   lit in only some clusters), lights added earlier keeping priority, and the
 //!   drop is counted
-//!   ([`MetalRenderer::dropped_light_count`](crate::MetalRenderer::dropped_light_count)).
+//!   (`MetalRenderer::dropped_light_count` in `stickshift-render`).
 //! - Per fragment, the cost is the length of its cluster's list.
 //!
 //! # GPU layout

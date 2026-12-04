@@ -118,7 +118,7 @@ pub fn normal_matrix(model: Mat4) -> Mat4 {
 /// Apple GPUs require the `offset` passed to `setVertexBuffer:offset:atIndex:`
 /// to be a multiple of 256 bytes. A [`Uniforms`] is only 208 bytes, so each ring
 /// slot is padded up to this stride and every per-draw offset is a multiple of
-/// it — see [`crate::backend`]'s uniform-ring docs. Kept next to [`Uniforms`] so
+/// it — see the uniform-ring docs in `stickshift-render`'s `backend`. Kept next to [`Uniforms`] so
 /// the layout contract and its GPU alignment requirement live together.
 pub const UNIFORM_RING_STRIDE: u64 = 256;
 
