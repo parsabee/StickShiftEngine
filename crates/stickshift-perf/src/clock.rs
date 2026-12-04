@@ -5,12 +5,20 @@
 //! Injectable time source.
 //!
 //! [`PerfTracker`](crate::PerfTracker) reads elapsed time through a [`Clock`]
-//! rather than calling [`std::time::Instant::now`] directly. Production code
+//! rather than calling [`Instant::now`] directly. Production code
 //! uses [`SystemClock`] (a thin wrapper over `Instant`); tests use
 //! [`MockClock`], whose "now" only advances when explicitly told to, making the
 //! timing and rolling-average math fully deterministic.
+//!
+//! `Instant` is `std::time::Instant`, except on wasm32, where that panics and
+//! `web-time`'s, which reads the browser's `performance.now()`, takes its place.
 
 use std::time::Duration;
+
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// A monotonic source of elapsed time.
 ///
@@ -25,19 +33,19 @@ pub trait Clock {
     fn now(&self) -> Duration;
 }
 
-/// Real wall-clock time backed by [`std::time::Instant`].
+/// Real wall-clock time backed by [`Instant`] (`performance.now()` in the browser).
 ///
 /// The origin is the moment the clock is constructed.
 #[derive(Debug, Clone)]
 pub struct SystemClock {
-    origin: std::time::Instant,
+    origin: Instant,
 }
 
 impl SystemClock {
     /// Create a clock whose origin is now.
     pub fn new() -> Self {
         Self {
-            origin: std::time::Instant::now(),
+            origin: Instant::now(),
         }
     }
 }

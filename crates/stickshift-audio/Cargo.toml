@@ -17,3 +17,8 @@ publish.workspace = true
 # crate above it (`stickshift-core`). No other engine crate, and no crate below the
 # render seam, gains an audio dependency.
 kira.workspace = true
+
+# On wasm32 only: looking for WebAudio before opening a device
+# (`Audio::with_output_device`). Still no engine crate.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true

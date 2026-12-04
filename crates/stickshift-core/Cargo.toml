@@ -36,6 +36,16 @@ stickshift-perf.workspace = true
 stickshift-video.workspace = true
 winit = { workspace = true, optional = true }
 
+# The browser's clock: `std::time::Instant::now` and `SystemTime::now` panic on
+# wasm32 (see `time`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time.workspace = true
+
+# The engine running as WebAssembly (`tests/wasm.rs`), under
+# `wasm-bindgen-test-runner`.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+
 # Graphics-settings persistence (`NSUserDefaults`), on every Apple target:
 # Foundation only, so it builds for iOS as well as macOS.
 [target.'cfg(target_vendor = "apple")'.dependencies]

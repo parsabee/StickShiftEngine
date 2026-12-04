@@ -92,6 +92,16 @@ kira = { version = "0.12", default-features = false, features = [
     "pcm",
 ] }
 rapier3d = "0.22"
+# The browser's clock (`performance.now()`), for the wasm32 targets only: there
+# `std::time::Instant::now` and `SystemTime::now` panic. On every other target the
+# engine reads `std::time` directly, so native builds do not depend on it.
+web-time = "1.1"
+# Runs the engine's wasm32 tests (`stickshift-core/tests/wasm.rs`) under
+# `wasm-bindgen-test-runner`. A dev-dependency of wasm32 targets only.
+wasm-bindgen-test = "0.3"
+# JavaScript's globals from Rust, for `stickshift-audio` on wasm32 only: it looks
+# for WebAudio before opening a device (see `Audio::with_output_device`).
+js-sys = "0.3"
 hecs = "0.10"
 winit = { version = "0.30", features = ["rwh_06"] }
 metal = "0.29"

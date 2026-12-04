@@ -5,6 +5,7 @@
 //! [`Audio`] — the whole audio surface, and its device-free silent mode.
 
 use std::collections::HashMap;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -17,6 +18,21 @@ static NEXT_OWNER: AtomicU32 = AtomicU32::new(1);
 
 use crate::handle::{LayerHandle, SoundHandle};
 use crate::volume::Volume;
+
+/// Whether this page has WebAudio: cpal's own test (`window.AudioContext`), which
+/// its host panics on when it fails.
+#[cfg(target_arch = "wasm32")]
+fn web_audio_available() -> bool {
+    let window = js_sys::Reflect::get(&js_sys::global(), &"window".into());
+    window
+        .and_then(|window| js_sys::Reflect::get(&window, &"AudioContext".into()))
+        .is_ok_and(|audio_context| audio_context.is_truthy())
+}
+
+/// Decode a sound file's bytes (a WAV) into samples ready for the mixer.
+fn decode(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
+    StaticSoundData::from_cursor(Cursor::new(bytes)).map_err(|error| error.to_string())
+}
 
 /// One loaded sound's bookkeeping.
 struct Sound {
@@ -208,9 +224,18 @@ impl Audio {
     ///
     /// Never fails and never panics: a machine with no output device (or a device
     /// that refuses to open) gets the silent no-op, with one line on stderr
-    /// saying so. This is what the windowed engine entry uses.
+    /// saying so. This is what the windowed engine entry uses. In the browser the
+    /// device is WebAudio's; where a page has none (a worker, Node), this is
+    /// silent too.
     #[must_use]
     pub fn with_output_device() -> Self {
+        // cpal's WebAudio host panics where there is no `AudioContext` instead of
+        // returning an error, so look first.
+        #[cfg(target_arch = "wasm32")]
+        if !web_audio_available() {
+            eprintln!("stickshift-audio: no WebAudio here; running silent");
+            return Self::silent();
+        }
         let output = match AudioManager::<DefaultBackend>::new(AudioManagerSettings::default()) {
             Ok(manager) => Output::Device(Box::new(Device {
                 manager: Manager::Default(manager),
@@ -278,8 +303,35 @@ impl Audio {
     /// returned — a missing sound must not take a game down, and callers must not
     /// have to branch. In silent mode nothing is decoded at all, so a headless run
     /// pays neither the I/O nor the memory.
+    ///
+    /// A target with no filesystem (the browser) cannot read `path`; there the host
+    /// fetches the file and hands its bytes to [`load_bytes`](Self::load_bytes).
     pub fn load(&mut self, path: impl AsRef<Path>) -> SoundHandle {
-        let key = path.as_ref().to_path_buf();
+        self.load_with(path.as_ref().to_path_buf(), |key| {
+            std::fs::read(key).map_err(|error| error.to_string())
+        })
+    }
+
+    /// Load a sound from the bytes of its file (a WAV), under the name `name`,
+    /// and return its handle.
+    ///
+    /// For a host that has the file's contents rather than a path: a browser
+    /// fetches its sounds, and an app may embed them. `name` is the cache key, as
+    /// the path is for [`load`](Self::load): a second load under the same name
+    /// returns the same handle without decoding again, and [`path`](Self::path)
+    /// reports the name. Undecodable bytes make this one sound silent, as a missing
+    /// file does for [`load`](Self::load).
+    pub fn load_bytes(&mut self, name: impl AsRef<Path>, bytes: impl Into<Vec<u8>>) -> SoundHandle {
+        let bytes = bytes.into();
+        self.load_with(name.as_ref().to_path_buf(), |_| Ok(bytes))
+    }
+
+    /// Look `key` up, or read it with `read`, decode it and add it.
+    fn load_with(
+        &mut self,
+        key: PathBuf,
+        read: impl FnOnce(&Path) -> Result<Vec<u8>, String>,
+    ) -> SoundHandle {
         if let Some(&existing) = self.by_path.get(&key) {
             return existing;
         }
@@ -287,7 +339,8 @@ impl Audio {
         let data = if self.is_silent() {
             None
         } else {
-            match StaticSoundData::from_file(&key) {
+            let decoded = read(&key).and_then(decode);
+            match decoded {
                 Ok(data) => {
                     self.decodes += 1;
                     Some(data)
@@ -713,6 +766,53 @@ mod tests {
         let other = audio.load(B);
         assert_ne!(first, other);
         assert_eq!(audio.sound_count(), 2);
+    }
+
+    #[test]
+    fn loading_bytes_shares_the_cache_with_paths() {
+        // A sound loaded from bytes is keyed by its name exactly as a file is by
+        // its path: the same name is the same sound, whichever call loads it.
+        let mut audio = Audio::silent();
+        let from_bytes = audio.load_bytes(A, vec![0u8; 16]);
+        assert_eq!(audio.load_bytes(A, Vec::new()), from_bytes);
+        assert_eq!(audio.load(A), from_bytes, "a path load finds the byte load");
+        assert_eq!(audio.path(from_bytes), Some(Path::new(A)));
+        assert_eq!(audio.sound_count(), 1);
+        assert_eq!(audio.decode_count(), 0, "silent mode decodes nothing");
+    }
+
+    /// A 16-bit mono PCM WAV of `frames` silent samples at 48 kHz.
+    fn wav(frames: u32) -> Vec<u8> {
+        let data_len = frames * 2;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&1u16.to_le_bytes()); // mono
+        out.extend_from_slice(&48_000u32.to_le_bytes());
+        out.extend_from_slice(&96_000u32.to_le_bytes()); // byte rate
+        out.extend_from_slice(&2u16.to_le_bytes()); // block align
+        out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.resize(out.len() + data_len as usize, 0);
+        out
+    }
+
+    #[test]
+    fn a_wav_decodes_from_bytes_and_garbage_does_not() {
+        // The decode both load paths use, without an audio device: the codecs the
+        // engine enables read a WAV from memory, which is how a browser hands
+        // over its sounds.
+        let decoded = decode(wav(480)).expect("a 16-bit PCM WAV decodes");
+        assert_eq!(decoded.sample_rate, 48_000);
+        assert_eq!(decoded.frames.len(), 480);
+        assert!(
+            decode(vec![0u8; 64]).is_err(),
+            "bytes that are not a WAV fail"
+        );
     }
 
     #[test]

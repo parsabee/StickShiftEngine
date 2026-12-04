@@ -63,6 +63,7 @@ mod no_menu {
 
     use crate::app::EngineEvent;
     use crate::graphics::GraphicsSettings;
+    use crate::settings_menu::MenuState;
 
     /// No native menu on this target.
     pub(crate) struct SettingsMenu;
@@ -74,6 +75,6 @@ mod no_menu {
         }
 
         /// Nothing to refresh.
-        pub(crate) fn sync(&self, _settings: &GraphicsSettings, _fullscreen: bool) {}
+        pub(crate) fn sync(&self, _settings: &GraphicsSettings, _state: MenuState) {}
     }
 }

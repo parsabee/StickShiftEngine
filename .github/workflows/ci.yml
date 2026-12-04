@@ -134,3 +134,53 @@ jobs:
 
       - name: Test the renderer with precompiled shaders
         run: cargo test -p stickshift-render --features stickshift-render/precompiled-shaders
+
+  # The engine in the browser: every crate but the Metal renderer builds for wasm32
+  # and lints clean there, and the loop runs as WebAssembly (under Node), clock,
+  # physics and audio included. Nothing here needs macOS, so it runs on Linux.
+  wasm:
+    name: wasm32 (browser)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (rust-toolchain.toml) and the wasm32 target
+        run: |
+          rustup toolchain install --no-self-update
+          pinned=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -q " $pinned " || { echo "rustc is not the pinned $pinned"; exit 1; }
+          rustup target add wasm32-unknown-unknown
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+
+      # Core twice: with its `windowed` runner (winit's web backend), and without it,
+      # as a host that owns its own canvas links it.
+      - name: Build for wasm32 (everything but the Metal renderer)
+        run: |
+          cargo check --target wasm32-unknown-unknown --workspace --exclude stickshift-render
+          cargo check --target wasm32-unknown-unknown -p stickshift-core --no-default-features
+
+      - name: Clippy for wasm32 (deny warnings)
+        run: |
+          cargo clippy --target wasm32-unknown-unknown --workspace --exclude stickshift-render -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown -p stickshift-core --no-default-features --all-targets -- -D warnings
+
+      # The test runner must be the wasm-bindgen version Cargo.lock pins. Its
+      # checksum file names the archive under another path, so compare the hash.
+      - name: Install wasm-bindgen-test-runner
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          f="wasm-bindgen-$v-x86_64-unknown-linux-musl"
+          url="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/$f.tar.gz"
+          curl -fsSLO "$url"
+          sum=$(curl -fsSL "$url.sha256sum" | cut -d' ' -f1)
+          echo "$sum  $f.tar.gz" | sha256sum -c -
+          tar -xzf "$f.tar.gz"
+          echo "$PWD/$f" >> "$GITHUB_PATH"
+
+      - name: Run the engine as WebAssembly
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+        run: cargo test -p stickshift-core --no-default-features --target wasm32-unknown-unknown --test wasm

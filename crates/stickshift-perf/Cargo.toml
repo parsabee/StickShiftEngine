@@ -18,3 +18,7 @@ default = []
 perf-hud = []
 
 [dependencies]
+
+# The browser's clock: `std::time::Instant::now` panics on wasm32 (see `clock`).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time.workspace = true
