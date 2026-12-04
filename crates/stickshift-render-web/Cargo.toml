@@ -18,6 +18,11 @@ stickshift-render-api.workspace = true
 stickshift-render-shared.workspace = true
 wgpu.workspace = true
 
+# The canvas a browser renderer draws into (`WebGpuRenderer::from_canvas`): the
+# type `wgpu` itself takes there.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { workspace = true, features = ["HtmlCanvasElement"] }
+
 [dev-dependencies]
 # Tests build a real Camera for the view-projection they push through the seam.
 stickshift-camera.workspace = true

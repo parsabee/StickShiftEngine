@@ -10,7 +10,7 @@
 //! [`Session`](crate::session::Session) holds is the only caller.
 //!
 //! The settings are stored as the four small integer codes of
-//! [`GraphicsSettings::to_codes`], under the [`DEFAULTS_KEYS`]. Every host of the
+//! [`GraphicsSettings::to_codes`], under the shared [`SETTINGS_KEYS`]. Every host of the
 //! engine uses the same keys, so every host shares the player's saved settings.
 //!
 //! A suite name opens `initWithSuiteName:` instead of the standard user
@@ -21,16 +21,8 @@ use objc2::rc::Retained;
 use objc2::ClassType;
 use objc2_foundation::{NSString, NSUserDefaults};
 
+use super::SETTINGS_KEYS;
 use crate::graphics::GraphicsSettings;
-
-/// `NSUserDefaults` keys for the four settings, in
-/// [`GraphicsSettings::to_codes`] order.
-const DEFAULTS_KEYS: [&str; 4] = [
-    "StickShiftEngine.graphics.shadows",
-    "StickShiftEngine.graphics.shadowDistance",
-    "StickShiftEngine.graphics.drawDistance",
-    "StickShiftEngine.graphics.renderScale",
-];
 
 /// The standard user defaults, or the defaults of the suite `suite`. `None` if
 /// the suite cannot be opened (Foundation refuses the app's own bundle
@@ -60,7 +52,7 @@ pub(crate) fn load_settings(suite: Option<&str>) -> Option<GraphicsSettings> {
     let defaults = open(suite)?;
     // SAFETY: `NSUserDefaults` is thread-safe; reading integers by key.
     let codes =
-        DEFAULTS_KEYS.map(|key| unsafe { defaults.integerForKey(&NSString::from_str(key)) } as i64);
+        SETTINGS_KEYS.map(|key| unsafe { defaults.integerForKey(&NSString::from_str(key)) } as i64);
     (codes != [0; 4]).then(|| GraphicsSettings::from_codes(codes))
 }
 
@@ -70,7 +62,7 @@ pub(crate) fn save_settings(suite: Option<&str>, settings: &GraphicsSettings) {
     let Some(defaults) = open(suite) else {
         return;
     };
-    for (key, code) in DEFAULTS_KEYS.iter().zip(settings.to_codes()) {
+    for (key, code) in SETTINGS_KEYS.iter().zip(settings.to_codes()) {
         // SAFETY: `NSUserDefaults` is thread-safe; writing integers by key.
         unsafe { defaults.setInteger_forKey(code as isize, &NSString::from_str(key)) };
     }
@@ -82,7 +74,7 @@ pub(crate) fn clear_settings(suite: Option<&str>) {
     let Some(defaults) = open(suite) else {
         return;
     };
-    for key in DEFAULTS_KEYS {
+    for key in SETTINGS_KEYS {
         // SAFETY: `NSUserDefaults` is thread-safe; removing a value by key.
         unsafe { defaults.removeObjectForKey(&NSString::from_str(key)) };
     }
@@ -121,7 +113,7 @@ mod tests {
         fn codes(&self) -> [i64; 4] {
             let defaults = open(Some(&self.name)).expect("a scratch suite opens");
             // SAFETY: as in `load_settings`.
-            DEFAULTS_KEYS
+            SETTINGS_KEYS
                 .map(|key| unsafe { defaults.integerForKey(&NSString::from_str(key)) } as i64)
         }
     }

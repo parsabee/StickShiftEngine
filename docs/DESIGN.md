@@ -20,6 +20,7 @@ graph TD
     subgraph Game["Game (its own crate)"]
         CR["CarRunner : Game"]
     end
+    WEBHOST["stickshift-web — a game in a page's canvas"]
     subgraph Core["stickshift-core — lifecycle & loop"]
         LOOP["driver::Loop + drive_frame<br/>(fixed timestep)"]
         CTX["EngineCtx"]
@@ -55,6 +56,8 @@ graph TD
     REND --> METAL
     WEB -->|implements| SEAM
     WEB --> WGPU
+    WEBHOST -->|"drives the Session"| LOOP
+    WEBHOST -.->|"builds for the canvas"| WEB
     ECS & PHYS & CAM & ASSETS & SCENE --> MATH
 
     classDef seam fill:#fde,stroke:#a05,stroke-width:2px;
@@ -88,6 +91,7 @@ graph LR
     render["stickshift-render"]
     renderweb["stickshift-render-web"]
     core["stickshift-core"]
+    web["stickshift-web"]
     game["a game crate"]
     metal(["metal (extern)"])
     wgpu(["wgpu (extern)"])
@@ -102,6 +106,7 @@ graph LR
     render --> math & camera & renderapi & rendershared & metal
     renderweb --> math & renderapi & rendershared & wgpu
     core --> math & ecs & camera & scene & renderapi & perf & audio
+    web --> core & renderweb
     game --> core & scene & ecs & camera & assets & math & renderapi & render
 
     classDef ext fill:#fee,stroke:#c33;
@@ -441,6 +446,7 @@ before they existed (every pre-existing pixel hash is unchanged). See
 | No game types in engine crates | `stickshift-core`, `-scene`, `-ecs`, `-assets`, `-audio` | self-scanning boundary tests in each |
 | Rendered output unchanged across a refactor | `stickshift-render` | offscreen **pixel-hash** tests (re-bless w/ justification) |
 | Both backends render a frame alike | `stickshift-render-web` against `stickshift-render` | parity tests: each scene through both backends on a Mac, compared pixel by pixel within a tolerance |
+| A game runs in a page as in a window | `stickshift-web` | browser tests in headless Chrome: frames, keys and pointer, resizing, settings in `localStorage`, exiting, sound held until a real gesture, and a lit, shadowed, textured scene's pixels |
 | Zero per-frame GPU allocations | `stickshift-render` | `allocation_count()` asserted `== 0` on the frame path |
 | Audio never requires a device | `stickshift-audio` | `Loop` starts `Audio::silent()`; headless/`--smoke` never open one, and every audio test asserts against silent mode |
 | Stale physics handle is safe | `stickshift-physics` | use-after-free tests (queries → `None`, never a bad deref) |

@@ -10,8 +10,9 @@
 //! - **Persistence** (`defaults`) is Foundation only (`NSUserDefaults`). Every
 //!   Apple target has it, with or without the `windowed` feature, so a
 //!   [`Session`](crate::session::Session) driven by a host's own view keeps the
-//!   player's settings exactly as the Rust runner does. Other targets store
-//!   nothing.
+//!   player's settings exactly as the Rust runner does. In a browser
+//!   (`local_storage`, wasm32) the same settings go to `localStorage`, under the
+//!   same keys. Other targets store nothing.
 //! - **The menu** (`macos`) is AppKit (`NSMenu` in the menu bar, via `objc2`), and
 //!   only the winit runner ([`app`](crate::app), feature `windowed`) installs it.
 //!   A host with its own menu bar builds its native menu from the same
@@ -21,13 +22,31 @@
 //! user's stored preferences: the persistence tests use a throwaway defaults
 //! suite of their own.
 
+/// The keys the four graphics settings are stored under, in
+/// [`GraphicsSettings::to_codes`](crate::graphics::GraphicsSettings::to_codes)
+/// order. Every host of the engine uses the same keys, so every host shares the
+/// player's saved settings.
+#[cfg(any(target_vendor = "apple", target_arch = "wasm32"))]
+const SETTINGS_KEYS: [&str; 4] = [
+    "StickShiftEngine.graphics.shadows",
+    "StickShiftEngine.graphics.shadowDistance",
+    "StickShiftEngine.graphics.drawDistance",
+    "StickShiftEngine.graphics.renderScale",
+];
+
 #[cfg(target_vendor = "apple")]
 mod defaults;
 
 #[cfg(target_vendor = "apple")]
 pub(crate) use defaults::{clear_settings, load_settings, save_settings};
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(target_arch = "wasm32")]
+mod local_storage;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use local_storage::{clear_settings, load_settings, save_settings};
+
+#[cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))]
 pub(crate) use no_defaults::{clear_settings, load_settings, save_settings};
 
 #[cfg(all(feature = "windowed", target_os = "macos"))]
@@ -39,8 +58,8 @@ pub(crate) use macos::SettingsMenu;
 #[cfg(all(feature = "windowed", not(target_os = "macos")))]
 pub(crate) use no_menu::SettingsMenu;
 
-/// Nothing is stored on targets without `NSUserDefaults`.
-#[cfg(not(target_vendor = "apple"))]
+/// Nothing is stored on targets without `NSUserDefaults` or `localStorage`.
+#[cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))]
 mod no_defaults {
     use crate::graphics::GraphicsSettings;
 

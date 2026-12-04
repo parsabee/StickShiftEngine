@@ -65,6 +65,8 @@ its loop, world, streaming, physics, audio and rendering. See the [roadmap](docs
 - **A WebGPU backend for the browser.** `stickshift-render-web` implements the same seam over
   [`wgpu`](https://wgpu.rs), with the Metal shaders ported to WGSL, so a game can render in a web
   page. Its tests render the same scenes through both backends and compare the frames.
+  `stickshift-web` runs a game in a page's `<canvas>`: the same loop, on the page's animation
+  frames, with keyboard, pointer, sound and saved settings.
 - **ECS** built on [`hecs`](https://crates.io/crates/hecs), with a shared vocabulary of engine
   components.
 - **Physics** via [`rapier3d`](https://rapier.rs), stepped in lockstep with the simulation.
@@ -225,6 +227,7 @@ The workspace is the engine's `crates/stickshift-*`. The layout follows [docs/AR
 | [`stickshift-render-shared`](crates/stickshift-render-shared) | The CPU side every render backend shares: light binning, shadow fitting, particle scheduling, uniform layouts, mesh de-indexing and handle registries. No GPU API |
 | [`stickshift-render`](crates/stickshift-render) | Raw-Metal implementation of the seam: rasterization pipeline, look stack, shadow maps, clustered point and spot lights, GPU particles, offscreen rendering and pixel read-back |
 | [`stickshift-render-web`](crates/stickshift-render-web) | WebGPU implementation of the seam over `wgpu`, for a browser canvas: the Metal backend's look, shadows and lights in WGSL. Particles are scheduled but not drawn yet |
+| [`stickshift-web`](crates/stickshift-web) | Runs a game in a web page: a canvas, WebGPU and `requestAnimationFrame` driving the engine's `Session`, with keyboard and pointer input, sound from the first click, `localStorage` settings and `fetch` for assets |
 | [`stickshift-assets`](crates/stickshift-assets) | Static glTF import and asset cache (metal-free) |
 | [`stickshift-audio`](crates/stickshift-audio) | Audio over `kira`: load-once sounds, one-shot playback, looping music, master volume |
 | [`stickshift-video`](crates/stickshift-video) | Movie writing: BGRA8 frames, each stamped with its time, to an H.264 `.mp4` through AVFoundation |

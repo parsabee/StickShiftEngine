@@ -40,6 +40,8 @@ winit = { workspace = true, optional = true }
 # wasm32 (see `time`).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time.workspace = true
+# Graphics-settings persistence in the browser (`localStorage`).
+web-sys = { workspace = true, features = ["Storage", "Window"] }
 
 # The engine running as WebAssembly (`tests/wasm.rs`), under
 # `wasm-bindgen-test-runner`.

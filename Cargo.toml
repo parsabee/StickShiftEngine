@@ -14,6 +14,7 @@ members = [
     "crates/stickshift-assets",
     "crates/stickshift-audio",
     "crates/stickshift-core",
+    "crates/stickshift-web",
     "crates/stickshift-video",
 ]
 
@@ -55,7 +56,11 @@ stickshift-render = { path = "crates/stickshift-render" }
 stickshift-render-web = { path = "crates/stickshift-render-web" }
 stickshift-assets = { path = "crates/stickshift-assets" }
 stickshift-audio = { path = "crates/stickshift-audio" }
-stickshift-core = { path = "crates/stickshift-core" }
+# Without its default `windowed` feature (the winit runner), so a host that owns
+# its own view, as `stickshift-web` does, does not build winit; a crate that
+# wants the runner names the feature.
+stickshift-core = { path = "crates/stickshift-core", default-features = false }
+stickshift-web = { path = "crates/stickshift-web" }
 stickshift-video = { path = "crates/stickshift-video" }
 
 # The C library's bindings: for a diagnostics capture, the process's resident
@@ -106,6 +111,14 @@ wasm-bindgen-test = "0.3"
 # JavaScript's globals from Rust, for `stickshift-audio` on wasm32 only: it looks
 # for WebAudio before opening a device (see `Audio::with_output_device`).
 js-sys = "0.3"
+# The browser's DOM from Rust, on wasm32 only: `localStorage` for the graphics
+# settings in `stickshift-core`, and the canvas, its events and `fetch` in
+# `stickshift-web`. Each crate names the few interfaces it uses.
+web-sys = "0.3"
+# Rust and JavaScript calling each other, and Rust futures on JavaScript
+# promises: the browser host (`stickshift-web`).
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 hecs = "0.10"
 winit = { version = "0.30", features = ["rwh_06"] }
 metal = "0.29"

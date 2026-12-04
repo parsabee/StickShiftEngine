@@ -277,8 +277,10 @@ impl BitOrAssign for Requests {
 /// On Apple platforms the settings are four small integer codes
 /// ([`GraphicsSettings::to_codes`]) in `NSUserDefaults`, under the
 /// `StickShiftEngine.graphics.*` keys. Every host of the engine uses the same
-/// keys, so every host reads and writes the same saved settings. Elsewhere nothing is stored: [`load`](Self::load) finds
-/// nothing and [`save`](Self::save) does nothing.
+/// keys, so every host reads and writes the same saved settings. In a browser
+/// (wasm32) the same codes go to the page's `localStorage` under the same keys,
+/// each prefixed with `suite/` in a named suite. Elsewhere nothing is stored:
+/// [`load`](Self::load) finds nothing and [`save`](Self::save) does nothing.
 #[derive(Debug, Clone)]
 pub struct SettingsStore {
     backing: Backing,

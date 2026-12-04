@@ -141,9 +141,10 @@ jobs:
         run: cargo test -p stickshift-render --features stickshift-render/precompiled-shaders
 
   # The engine in the browser: every crate but the Metal renderer (the WebGPU one
-  # included) builds for wasm32 and lints clean there, and the loop runs as
-  # WebAssembly (under Node), clock, physics and audio included. Nothing here needs
-  # macOS, so it runs on Linux.
+  # and the browser host included) builds for wasm32 and lints clean there, the
+  # loop runs as WebAssembly (under Node), clock, physics and audio included, and
+  # the browser host runs a game in headless Chrome. Nothing here needs macOS, so it
+  # runs on Linux.
   wasm:
     name: wasm32 (browser)
     runs-on: ubuntu-latest
@@ -174,10 +175,23 @@ jobs:
       - name: The WebGPU renderer uses the browser's WebGPU alone
         run: "! cargo tree -p stickshift-render-web --target wasm32-unknown-unknown -e normal | grep -qiE 'wgpu-core|wgpu-hal|metal'"
 
+      # The browser host owns its canvas: no winit window, and the browser's WebGPU
+      # alone, as above.
+      - name: The browser host has no winit and no native wgpu
+        run: "! cargo tree -p stickshift-web --target wasm32-unknown-unknown -e normal | grep -qiE 'winit|wgpu-core|wgpu-hal|metal'"
+
       - name: Clippy for wasm32 (deny warnings)
         run: |
           cargo clippy --target wasm32-unknown-unknown --workspace --exclude stickshift-render -- -D warnings
           cargo clippy --target wasm32-unknown-unknown -p stickshift-core --no-default-features --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown -p stickshift-web --all-targets -- -D warnings
+
+      # The browser host and the canvas constructor exist only on wasm32, so their
+      # docs, and the links in them, are checked there.
+      - name: Rustdoc for wasm32 (deny broken links)
+        env:
+          RUSTDOCFLAGS: "-D warnings -D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links -A rustdoc::redundant_explicit_links"
+        run: cargo doc --target wasm32-unknown-unknown -p stickshift-web -p stickshift-render-web --no-deps
 
       # The test runner must be the wasm-bindgen version Cargo.lock pins. Its
       # checksum file names the archive under another path, so compare the hash.
@@ -196,3 +210,19 @@ jobs:
         env:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
         run: cargo test -p stickshift-core --no-default-features --target wasm32-unknown-unknown --test wasm
+
+      # The browser host's tests, in the runner's headless Chrome and its matching
+      # ChromeDriver. The runner has no GPU, so WebGPU is Chrome's software adapter
+      # (SwiftShader); where there is none, the rendering tests say so and skip.
+      - name: Run a game in headless Chrome
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+        run: |
+          cat > crates/stickshift-web/webdriver.json <<'JSON'
+          {"goog:chromeOptions": {"args": ["--enable-unsafe-webgpu", "--enable-features=Vulkan",
+            "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader", "--disable-vulkan-surface",
+            "--ignore-gpu-blocklist"]}}
+          JSON
+          google-chrome --version
+          CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" \
+            cargo test -p stickshift-web --target wasm32-unknown-unknown --test browser -- --nocapture

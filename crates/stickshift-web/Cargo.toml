@@ -1,0 +1,54 @@
+[package]
+name = "stickshift-web"
+description = "Run a Stick Shift Engine game in a web page: a canvas, WebGPU and the browser's frame loop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The platform-free `Session` this host drives, without the winit window.
+stickshift-core = { workspace = true, default-features = false }
+
+# The host itself exists only in a browser. Built natively, the crate is its
+# platform-free part (the key, button and view mapping), so its tests run on
+# any machine.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+stickshift-render-web.workspace = true
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = [
+    "AddEventListenerOptions",
+    "console",
+    "CssStyleDeclaration",
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "KeyboardEvent",
+    "MouseEvent",
+    "PointerEvent",
+    "Response",
+    "Window",
+] }
+
+# The host's own tests, in a real browser (`tests/browser.rs`).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+stickshift-math.workspace = true
+stickshift-render-api.workspace = true
+web-sys = { workspace = true, features = [
+    "CanvasRenderingContext2d",
+    "DomRect",
+    "ImageData",
+    "KeyboardEventInit",
+    "PointerEventInit",
+    "Storage",
+] }
