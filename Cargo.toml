@@ -10,6 +10,7 @@ members = [
     "crates/stickshift-render-api",
     "crates/stickshift-render-shared",
     "crates/stickshift-render",
+    "crates/stickshift-render-web",
     "crates/stickshift-assets",
     "crates/stickshift-audio",
     "crates/stickshift-core",
@@ -51,6 +52,7 @@ stickshift-scene = { path = "crates/stickshift-scene" }
 stickshift-render-api = { path = "crates/stickshift-render-api" }
 stickshift-render-shared = { path = "crates/stickshift-render-shared" }
 stickshift-render = { path = "crates/stickshift-render" }
+stickshift-render-web = { path = "crates/stickshift-render-web" }
 stickshift-assets = { path = "crates/stickshift-assets" }
 stickshift-audio = { path = "crates/stickshift-audio" }
 stickshift-core = { path = "crates/stickshift-core" }
@@ -107,6 +109,12 @@ js-sys = "0.3"
 hecs = "0.10"
 winit = { version = "0.30", features = ["rwh_06"] }
 metal = "0.29"
+# The WebGPU backend (`stickshift-render-web`): WebGPU in a browser, and Metal
+# natively so its tests run on a Mac. Only the backends and the shader language
+# it uses; no Vulkan, DX12 or GL.
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu", "metal"] }
+# Blocks on wgpu's futures in the WebGPU backend's native tests. A dev-dependency.
+pollster = "0.4"
 block = "0.1"
 objc = "0.2"
 cocoa = "0.25"

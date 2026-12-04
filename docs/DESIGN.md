@@ -39,6 +39,8 @@ graph TD
     subgraph Backend["Below the seam"]
         REND["stickshift-render — MetalRenderer"]
         METAL["metal / Metal.framework"]
+        WEB["stickshift-render-web — WebGpuRenderer"]
+        WGPU["wgpu / WebGPU"]
     end
 
     CR -->|implements| GAME
@@ -51,6 +53,8 @@ graph TD
     CR -.->|"builds the backend, injects it"| REND
     REND -->|implements| SEAM
     REND --> METAL
+    WEB -->|implements| SEAM
+    WEB --> WGPU
     ECS & PHYS & CAM & ASSETS & SCENE --> MATH
 
     classDef seam fill:#fde,stroke:#a05,stroke-width:2px;
@@ -67,7 +71,7 @@ never depends on `metal`.
 
 Acyclic, leaf-first (`stickshift-math` at the bottom). `metal` is reachable **only** through
 `stickshift-render` and a game's binary — the CI firewall asserts it never enters `stickshift-core`
-or `stickshift-render-api`.
+or `stickshift-render-api` — and `wgpu` only through `stickshift-render-web`.
 
 ```mermaid
 graph LR
@@ -82,9 +86,11 @@ graph LR
     audio["stickshift-audio"]
     rendershared["stickshift-render-shared"]
     render["stickshift-render"]
+    renderweb["stickshift-render-web"]
     core["stickshift-core"]
     game["a game crate"]
     metal(["metal (extern)"])
+    wgpu(["wgpu (extern)"])
 
     ecs --> math
     camera --> math
@@ -94,13 +100,14 @@ graph LR
     assets --> math & ecs & renderapi
     rendershared --> math & renderapi
     render --> math & camera & renderapi & rendershared & metal
+    renderweb --> math & renderapi & rendershared & wgpu
     core --> math & ecs & camera & scene & renderapi & perf & audio
     game --> core & scene & ecs & camera & assets & math & renderapi & render
 
     classDef ext fill:#fee,stroke:#c33;
-    class metal ext;
+    class metal,wgpu ext;
     classDef below fill:#eef;
-    class render below;
+    class render,renderweb below;
 ```
 
 ---
@@ -433,6 +440,7 @@ before they existed (every pre-existing pixel hash is unchanged). See
 | No Metal above the seam | `stickshift-render-api` (and so everything that only depends on it), and `stickshift-render-shared` below it | CI `cargo tree -p stickshift-render-api \| grep metal` firewall, and the same for `stickshift-render-shared` |
 | No game types in engine crates | `stickshift-core`, `-scene`, `-ecs`, `-assets`, `-audio` | self-scanning boundary tests in each |
 | Rendered output unchanged across a refactor | `stickshift-render` | offscreen **pixel-hash** tests (re-bless w/ justification) |
+| Both backends render a frame alike | `stickshift-render-web` against `stickshift-render` | parity tests: each scene through both backends on a Mac, compared pixel by pixel within a tolerance |
 | Zero per-frame GPU allocations | `stickshift-render` | `allocation_count()` asserted `== 0` on the frame path |
 | Audio never requires a device | `stickshift-audio` | `Loop` starts `Audio::silent()`; headless/`--smoke` never open one, and every audio test asserts against silent mode |
 | Stale physics handle is safe | `stickshift-physics` | use-after-free tests (queries → `None`, never a bad deref) |

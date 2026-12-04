@@ -1,0 +1,32 @@
+[package]
+name = "stickshift-render-web"
+description = "WebGPU implementation of the stickshift-render-api seam for Stick Shift Engine (over `wgpu`): renders in a browser canvas, and natively for tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+stickshift-math.workspace = true
+stickshift-render-api.workspace = true
+# The CPU side every backend shares, so this backend bins lights, fits shadows
+# and lays out uniforms exactly as the Metal one does.
+stickshift-render-shared.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+# Tests build a real Camera for the view-projection they push through the seam.
+stickshift-camera.workspace = true
+# The native tests wait on wgpu's adapter and device futures, and on read-backs.
+pollster.workspace = true
+
+# On macOS the tests also render each scene through the Metal backend and
+# compare the two frames pixel by pixel.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+stickshift-render.workspace = true
+# Writes the compared frames as PNGs when asked (`STICKSHIFT_PARITY_DUMP`).
+image.workspace = true
