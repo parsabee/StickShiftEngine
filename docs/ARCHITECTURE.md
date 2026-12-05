@@ -63,6 +63,13 @@ coat, the atmosphere, fog) through both backends on a Mac and require the frames
 small tolerance; today they are identical. `wgpu` reaches the process only through it. Not yet
 ported: drawing particles (they are scheduled), frame capture, and GPU frame times.
 
+**The browser host.** `stickshift-web` runs a game in a page: `start(canvas, game, config)` builds
+a `WebGpuRenderer` for the canvas (`WebGpuRenderer::from_canvas`, so the host names no `wgpu`) and
+drives the same `Session` every host drives, once per `requestAnimationFrame` (§3a). It is a
+host, like a game binary: it depends on `stickshift-core` (without `windowed`) and on the WebGPU
+backend, and nothing in the engine depends on it. Its tests run in headless Chrome
+(`stickshift-web/tests/browser.rs`).
+
 **Flexible vertex layout through the seam.** The backend now builds its Metal vertex
 descriptor **from the `VertexLayout` in `MeshData`** — mapping each `VertexAttribute`'s
 `location`/`offset`/`format` (including `Float32x2` for UVs) and taking the buffer stride from
@@ -187,6 +194,7 @@ stickshift-engine/
 │   ├── stickshift-render-shared # CPU side every render backend shares    (new)
 │   ├── stickshift-render        # raw-Metal impl of stickshift-render-api      (refactor)
 │   ├── stickshift-render-web    # WebGPU impl of stickshift-render-api (browser) (new)
+│   ├── stickshift-web           # browser host: canvas + rAF driving Session (new)
 │   ├── stickshift-core          # app/lifecycle + platform (#[cfg])       (refactor)
 │   ├── stickshift-assets        # glTF + textures                         (new)
 │   ├── stickshift-audio         # kira wrapper: sounds/one-shots/loops    (new)
@@ -215,9 +223,9 @@ A game implements `stickshift_core::Game`; the engine runs it the same way under
     impl stickshift_core::Game
             |
   stickshift_core::run (feature `windowed`)        a host that owns its own view and
-    winit window and event loop,                    display link (an iOS app, say)
-    the AppKit Graphics menu                                 |
-    winit events -> HostEvent                                |
+    winit window and event loop,                    display link (an iOS app, say), or
+    the AppKit Graphics menu                        stickshift_web::start (a <canvas>,
+    winit events -> HostEvent                       requestAnimationFrame, DOM -> HostEvent)
             \_____________________   _____________________/
                                   \ /
                     stickshift_core::session::Session
@@ -236,7 +244,14 @@ A game implements `stickshift_core::Game`; the engine runs it the same way under
   that owns its view does the same. Both drive `Session`, which runs `drive_frame`, so the frame
   cadence, the settings side effects and the clock are one implementation, not two that agree.
 - **The host drives.** Nothing in the engine owns a thread, a window or a timer. The winit runner
-  calls `Session::frame` on each redraw; another host calls it from its display link.
+  calls `Session::frame` on each redraw; another host calls it from its display link, and the
+  browser host from `requestAnimationFrame`, on the page's clock (`Clock::Timestamp`).
+- **The browser's rules.** The browser host keeps three of them. A page may start sound only in
+  answer to the player, so its audio waits (`Audio::with_deferred_device`) for the first real key
+  or click (`navigator.userActivation`). A page has no filesystem, so a game fetches its files
+  first (`stickshift_web::fetch_bytes`) and loads them from bytes. A page has no
+  `NSUserDefaults`, so `SettingsStore` keeps the settings in `localStorage` there, under the same
+  keys.
 - **A device's screen on a Mac.** `RunConfig::device` makes the winit runner's window an
   iPhone's or an iPad mini's size in points (`stickshift_core::IPHONES`, `IPADS`), held either
   way, and report it to the session as that device would: a view whose scale is the window's

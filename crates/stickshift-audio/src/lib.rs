@@ -35,6 +35,11 @@
 //! that mode directly — which is what the engine's headless driver holds, so a
 //! headless run opens no device at all.
 //!
+//! A browser adds a rule of its own: a page may start sound only in answer to the
+//! player. [`Audio::with_deferred_device`] holds the device closed until the host
+//! calls [`Audio::open_deferred_device`] at the first key or click. Until then
+//! sounds decode and loops are kept, so the game notices nothing.
+//!
 //! Nothing here panics, unwraps, or returns a `Result`. Game code calls
 //! `ctx.audio().play_once(handle, volume)` unconditionally, and that call is either
 //! audible or a no-op.

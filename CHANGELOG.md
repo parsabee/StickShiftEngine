@@ -25,7 +25,30 @@ API**.
   sun's shadow map, clustered point and spot lights, textures (with mips built on upload), the 2D
   overlay and SDF text, all at 4× MSAA. Its parity tests render nine scenes through both backends on
   a Mac and compare them pixel by pixel (they currently match exactly). Not yet: drawing particles
-  (they are scheduled), `capture_frame`, and GPU frame times. A page to host it is next.
+  (they are scheduled), `capture_frame`, and GPU frame times. `stickshift-web` (below) hosts it in
+  a page.
+- **A browser host, `stickshift-web`.** `start(canvas, game, WebConfig)` runs a game in a page's
+  `<canvas>`: it renders through `stickshift-render-web` and drives the platform-free `Session`
+  once per `requestAnimationFrame` on the page's clock. It handles:
+  - the view: the canvas's size in device pixels, followed through layout and pixel-ratio changes;
+  - input: keys by position (`KeyboardEvent.code`) while the canvas has focus, and the pointer as
+    the mouse;
+  - focus loss and hidden tabs: they release held input and restart the clock;
+  - sound, which starts at the player's first key or click, when a page may start it;
+  - graphics settings, saved in `localStorage`.
+
+  `fetch_bytes` fetches a game's files, since a page has no filesystem. `Running` reports the frame
+  count and stops the game. Its tests run in headless Chrome (`tests/browser.rs`). There a lit,
+  shadowed, textured scene matches the frame the Metal backend renders exactly.
+- `Audio::with_deferred_device` holds the output device closed until `Audio::open_deferred_device`.
+  Until then sounds still decode, and a loop or layer the game starts is kept, at its volume and
+  rate. They start when the device opens. The browser host uses it: a page may start sound only in
+  answer to the player. `Audio::is_deferred` says whether the device is still to open.
+- In a browser, `SettingsStore` keeps the graphics settings in `localStorage`, under the
+  `NSUserDefaults` keys and with a suite as a key prefix.
+- `WebGpuRenderer::from_canvas` builds the WebGPU renderer for a page's canvas without naming `wgpu`.
+  In a browser, a dropped `WebGpuRenderer` destroys its device. Its GPU memory is then freed at once
+  rather than whenever the garbage collector runs (wgpu frees nothing on drop there).
 - `Audio::load_bytes` loads a sound from its file's bytes, for a host with no filesystem (a browser
   fetches its sounds) or one that embeds them. It shares `Audio::load`'s cache, keyed by name.
 

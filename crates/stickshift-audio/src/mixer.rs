@@ -34,6 +34,29 @@ fn decode(bytes: Vec<u8>) -> Result<StaticSoundData, String> {
     StaticSoundData::from_cursor(Cursor::new(bytes)).map_err(|error| error.to_string())
 }
 
+/// The system's default output device, or silence where there is none.
+fn open_default_device() -> Output {
+    // cpal's WebAudio host panics where there is no `AudioContext` instead of
+    // returning an error, so look first.
+    #[cfg(target_arch = "wasm32")]
+    if !web_audio_available() {
+        eprintln!("stickshift-audio: no WebAudio here; running silent");
+        return Output::Silent;
+    }
+    match AudioManager::<DefaultBackend>::new(AudioManagerSettings::default()) {
+        Ok(manager) => Output::Device(Box::new(Device {
+            manager: Manager::Default(manager),
+            looping: None,
+        })),
+        // The whole point of the fallback: no device is a perfectly ordinary
+        // state (CI, a remote shell), not an error the game should handle.
+        Err(error) => {
+            eprintln!("stickshift-audio: no audio output device ({error}); running silent");
+            Output::Silent
+        }
+    }
+}
+
 /// One loaded sound's bookkeeping.
 struct Sound {
     /// The path it was loaded from — the cache key, kept so
@@ -73,6 +96,10 @@ fn fade(duration: Duration) -> Tween {
 enum Output {
     /// A live `kira` mixer holding an open output device.
     Device(Box<Device>),
+    /// A device still to open ([`Audio::open_deferred_device`]). Sounds decode as
+    /// they would on a device, and the loop channel and layers are kept as silent
+    /// mode keeps them, so they start when it opens.
+    Deferred,
     /// No device: every play is accepted and produces nothing.
     Silent,
 }
@@ -203,6 +230,9 @@ pub struct Audio {
     decodes: usize,
     /// Which sound owns the loop channel, if any.
     looping: Option<SoundHandle>,
+    /// The level the loop channel's sound was asked to play at, so a deferred
+    /// device can start it there.
+    loop_volume: Volume,
     /// How many times a loop actually *started* (as opposed to a repeat request
     /// for the sound already looping, which starts nothing).
     loop_starts: u32,
@@ -229,26 +259,82 @@ impl Audio {
     /// silent too.
     #[must_use]
     pub fn with_output_device() -> Self {
-        // cpal's WebAudio host panics where there is no `AudioContext` instead of
-        // returning an error, so look first.
-        #[cfg(target_arch = "wasm32")]
-        if !web_audio_available() {
-            eprintln!("stickshift-audio: no WebAudio here; running silent");
-            return Self::silent();
+        Self::with_output(open_default_device())
+    }
+
+    /// An audio layer for the system's default output device that does not open
+    /// it until [`open_deferred_device`](Self::open_deferred_device).
+    ///
+    /// For the browser, where a page may start WebAudio only in answer to the
+    /// player (a click, a key): the browser host builds its loop with this and
+    /// opens the device at the first such event. Until then nothing is heard,
+    /// but everything behaves as on a device: sounds decode as they load, and a
+    /// loop or layer asked for is kept, at its volume and rate, and starts when
+    /// the device opens. One-shots asked for before then are counted and not
+    /// played late. [`is_silent`](Self::is_silent) is `false`, since the sounds
+    /// are meant to be heard.
+    #[must_use]
+    pub fn with_deferred_device() -> Self {
+        Self::with_output(Output::Deferred)
+    }
+
+    /// Open the device a [`with_deferred_device`](Self::with_deferred_device)
+    /// layer waits for, and start its loop and layers on it. Returns whether a
+    /// device is open afterwards.
+    ///
+    /// Without a device to open this layer turns silent, as
+    /// [`with_output_device`](Self::with_output_device) does. Calling it again,
+    /// or on a layer that was never deferred, changes nothing, so a host may call
+    /// it on every key and click.
+    pub fn open_deferred_device(&mut self) -> bool {
+        if matches!(self.output, Output::Deferred) {
+            self.attach(open_default_device());
         }
-        let output = match AudioManager::<DefaultBackend>::new(AudioManagerSettings::default()) {
-            Ok(manager) => Output::Device(Box::new(Device {
-                manager: Manager::Default(manager),
-                looping: None,
-            })),
-            // The whole point of the fallback: no device is a perfectly ordinary
-            // state (CI, a remote shell), not an error the game should handle.
-            Err(error) => {
-                eprintln!("stickshift-audio: no audio output device ({error}); running silent");
-                Output::Silent
-            }
+        matches!(self.output, Output::Device(_))
+    }
+
+    /// Whether this layer waits for
+    /// [`open_deferred_device`](Self::open_deferred_device).
+    #[must_use]
+    pub fn is_deferred(&self) -> bool {
+        matches!(self.output, Output::Deferred)
+    }
+
+    /// Take `output` in place of a deferred device. On a device, start what the
+    /// loop channel and the layers hold, as they were last set.
+    fn attach(&mut self, output: Output) {
+        let Output::Device(mut device) = output else {
+            self.output = output;
+            return;
         };
-        Self::with_output(output)
+        device.manager.set_main_volume(Decibels(self.master.0));
+        let looped = self
+            .looping
+            .and_then(|sound| self.index_of(sound))
+            .and_then(|index| self.sounds[index].data.as_ref());
+        if let Some(data) = looped {
+            let data = data.loop_region(..).volume(Decibels(self.loop_volume.0));
+            match device.manager.play(data) {
+                Ok(playing) => device.looping = Some(playing),
+                Err(error) => {
+                    eprintln!("stickshift-audio: could not start a looping sound ({error})");
+                }
+            }
+        }
+        for layer in self.layers.iter_mut().flatten() {
+            let Some(data) = &self.sounds[layer.sound.index() as usize].data else {
+                continue;
+            };
+            let data = data
+                .loop_region(..)
+                .volume(Decibels(layer.volume.0))
+                .playback_rate(PlaybackRate(layer.rate));
+            match device.manager.play(data) {
+                Ok(playing) => layer.playing = Some(playing),
+                Err(error) => eprintln!("stickshift-audio: could not start a layer ({error})"),
+            }
+        }
+        self.output = Output::Device(device);
     }
 
     /// An audio layer that opens **no device** and produces no sound.
@@ -273,6 +359,7 @@ impl Audio {
             by_path: HashMap::new(),
             decodes: 0,
             looping: None,
+            loop_volume: Volume::UNCHANGED,
             loop_starts: 0,
             one_shots_played: 0,
             master: Volume::UNCHANGED,
@@ -285,7 +372,8 @@ impl Audio {
     /// Whether this layer is in silent mode (no device, nothing audible).
     ///
     /// Game code should not need to ask — every operation works either way — but
-    /// tests and diagnostics do.
+    /// tests and diagnostics do. A layer still waiting for its
+    /// [deferred device](Self::with_deferred_device) is not silent.
     #[must_use]
     pub fn is_silent(&self) -> bool {
         matches!(self.output, Output::Silent)
@@ -427,9 +515,11 @@ impl Audio {
 
         // One loop channel: whatever was looping gives it up first.
         self.stop_looping();
+        self.loop_volume = volume;
 
         let Output::Device(device) = &mut self.output else {
-            // Silent mode: no audio, but the loop channel's state is kept.
+            // Silent, or a device still to open: no audio, but the loop
+            // channel's state is kept.
             self.looping = Some(sound);
             self.loop_starts += 1;
             return;
@@ -890,13 +980,100 @@ mod tests {
     /// An `Audio` in device mode over `kira`'s mock backend: the device-mode
     /// code paths, with no device opened and no sound produced.
     fn mock_device() -> Audio {
+        Audio::with_output(mock_output())
+    }
+
+    /// A device over `kira`'s mock backend.
+    fn mock_output() -> Output {
         let manager =
             AudioManager::<kira::backend::mock::MockBackend>::new(AudioManagerSettings::default())
                 .expect("the mock backend always starts");
-        Audio::with_output(Output::Device(Box::new(Device {
+        Output::Device(Box::new(Device {
             manager: Manager::Mock(manager),
             looping: None,
-        })))
+        }))
+    }
+
+    #[test]
+    fn a_deferred_device_decodes_and_keeps_requests_until_it_opens() {
+        let mut audio = Audio::with_deferred_device();
+        assert!(audio.is_deferred());
+        assert!(!audio.is_silent(), "its sounds are meant to be heard");
+        let music = audio.load_bytes("music.wav", wav(480));
+        let drone = audio.load_bytes("drone.wav", wav(480));
+        let broken = audio.load_bytes("broken.wav", vec![0u8; 64]);
+        assert_eq!(
+            audio.decode_count(),
+            2,
+            "sounds decode before the device opens"
+        );
+
+        audio.play_once(music, Volume::UNCHANGED);
+        audio.play_looping(music, Volume(-9.0));
+        audio.play_looping(broken, Volume::UNCHANGED);
+        let layer = audio.play_layer(drone, Volume(-20.0));
+        audio.set_layer_rate(layer, 1.5, Duration::ZERO);
+        let quiet = audio.play_layer(broken, Volume(-20.0));
+        audio.set_master_volume(Volume(-3.0));
+        assert_eq!(audio.one_shots_played(), 1);
+        assert_eq!(
+            (audio.looping(), audio.loop_starts()),
+            (Some(music), 1),
+            "a sound that failed to load does not take the loop, as on a device"
+        );
+
+        audio.attach(mock_output());
+        assert!(!audio.is_deferred() && !audio.is_silent());
+        let Output::Device(device) = &audio.output else {
+            panic!("a device opened");
+        };
+        assert!(device.looping.is_some(), "the music started");
+        assert!(audio.layers[layer.index() as usize]
+            .as_ref()
+            .is_some_and(|layer| layer.playing.is_some()));
+        assert!(
+            audio.layers[quiet.index() as usize]
+                .as_ref()
+                .is_some_and(|layer| layer.playing.is_none()),
+            "the broken sound's layer is kept, silent"
+        );
+        assert_eq!(audio.loop_starts(), 1, "opening starts nothing new");
+        assert_eq!(audio.layer_rate(layer), Some(1.5));
+        assert_eq!(audio.master_volume(), Volume(-3.0));
+    }
+
+    #[test]
+    fn a_stopped_loop_or_layer_does_not_start_when_the_device_opens() {
+        let mut audio = Audio::with_deferred_device();
+        let music = audio.load_bytes("music.wav", wav(480));
+        audio.play_looping(music, Volume::UNCHANGED);
+        audio.stop_looping();
+        let layer = audio.play_layer(music, Volume::UNCHANGED);
+        audio.stop_layer(layer, Duration::ZERO);
+
+        audio.attach(mock_output());
+        let Output::Device(device) = &audio.output else {
+            panic!("a device opened");
+        };
+        assert!(device.looping.is_none());
+        assert_eq!(audio.layer_count(), 0);
+    }
+
+    #[test]
+    fn only_a_deferred_layer_opens_a_device() {
+        let mut audio = Audio::silent();
+        assert!(!audio.is_deferred());
+        assert!(!audio.open_deferred_device(), "silent stays silent");
+        assert!(audio.is_silent());
+
+        let mut audio = mock_device();
+        assert!(audio.open_deferred_device(), "a device stays open");
+
+        // A deferred layer with no device to open turns silent.
+        let mut audio = Audio::with_deferred_device();
+        audio.attach(Output::Silent);
+        assert!(audio.is_silent() && !audio.is_deferred());
+        assert!(!audio.open_deferred_device());
     }
 
     /// Add a sound as a load would, decoded (a short silence) or, as when the

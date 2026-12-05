@@ -211,6 +211,21 @@ pub struct WebGpuRenderer {
 }
 
 impl WebGpuRenderer {
+    /// A renderer drawing into `canvas`, a `<canvas>` element in a web page,
+    /// `width` × `height` pixels. This is [`new`](Self::new) for the browser,
+    /// for a host that does not name `wgpu` itself (`stickshift-web`).
+    ///
+    /// # Errors
+    /// [`WebGpuError`] if the browser has no WebGPU, or no adapter or device.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn from_canvas(
+        canvas: web_sys::HtmlCanvasElement,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, WebGpuError> {
+        Self::new(wgpu::SurfaceTarget::Canvas(canvas), width, height).await
+    }
+
     /// A renderer drawing into `target`, a canvas (in a browser) or a window,
     /// `width` × `height` pixels.
     ///
@@ -943,6 +958,18 @@ impl WebGpuRenderer {
                 start = end;
             }
         }
+    }
+}
+
+/// In a browser, dropping a `wgpu` object frees nothing: its GPU memory goes
+/// when JavaScript's garbage collector collects it, which may be much later. A
+/// page that stops a game and starts another would hold both games' textures
+/// and shadow map meanwhile. So a dropped renderer destroys its device, which
+/// frees everything it made at once. Natively, dropping frees it already.
+#[cfg(target_arch = "wasm32")]
+impl Drop for WebGpuRenderer {
+    fn drop(&mut self) {
+        self.device.destroy();
     }
 }
 
