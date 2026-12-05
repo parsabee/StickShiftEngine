@@ -7,7 +7,7 @@
 //
 // The Metal shader compiler ships with **full Xcode**, NOT the Command Line Tools,
 // so this path is gated behind the feature and fails with a clear message when the
-// toolchain is absent. See `scripts/preflight.sh --ios`.
+// toolchain is absent. See `scripts/preflight.sh --metallib`.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -21,14 +21,15 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders/rasterization.metal");
     println!("cargo:rerun-if-changed=build.rs");
 
-    // Select the SDK from the build target. macOS is supported today; iOS is wired
-    // here for iOS (v0.9; it will need the iphoneos SDK + rustup iOS targets).
+    // Select the SDK from the build target. The Metal renderer runs on Apple targets
+    // only; the browser renders through `stickshift-render-web` instead.
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let sdk = match target_os.as_str() {
         "macos" => "macosx",
         "ios" => "iphoneos",
         other => panic!(
-            "precompiled-shaders: unsupported target_os `{other}` — Stick Shift Engine is Apple-only"
+            "precompiled-shaders: unsupported target_os `{other}` — the Metal renderer builds for \
+             Apple targets; the browser uses `stickshift-render-web`"
         ),
     };
 
@@ -43,7 +44,7 @@ fn main() {
         panic!(
             "the `precompiled-shaders` feature requires the Metal toolchain (full Xcode); \
              `xcrun -sdk {sdk} metal` was not found.\n\
-             Install Xcode and verify with `./scripts/preflight.sh --ios`, or build without \
+             Install Xcode and verify with `./scripts/preflight.sh --metallib`, or build without \
              this feature to compile shaders at runtime."
         );
     }

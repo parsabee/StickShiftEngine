@@ -47,7 +47,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       # Verify the project's declared toolchain dependencies are present before building.
-      # Default tier only; the iOS/.metallib tier (`--ios`) is not required yet.
+      # Default tier only; the precompiled-shaders job below checks the `--metallib` tier.
       - name: Toolchain preflight
         run: ./scripts/preflight.sh
 
@@ -135,7 +135,7 @@ jobs:
         run: |
           xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun -sdk macosx metal --version
-          ./scripts/preflight.sh --ios || true
+          ./scripts/preflight.sh --metallib || true
 
       - name: Test the renderer with precompiled shaders
         run: cargo test -p stickshift-render --features stickshift-render/precompiled-shaders

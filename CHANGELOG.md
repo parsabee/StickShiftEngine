@@ -9,6 +9,8 @@ API**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Added
 
 - **Touch input.** `InputState::touches()` lists the fingers on the view, each a `Touch` (an `id`
@@ -33,8 +35,8 @@ API**.
   overlay and SDF text, and the particles (the same two compute kernels and instanced draw, in
   WGSL, built apart so a browser that rejects them still draws the rest: `particle_error` says
   why, and `stickshift-web` logs it), all at 4× MSAA. Its parity tests render ten scenes through both backends on a Mac and
-  compare them pixel by pixel (they currently match exactly). Not yet: `capture_frame`, and GPU
-  frame times. `stickshift-web` (below) hosts it in a page.
+  compare them pixel by pixel (they currently match exactly). It does not support `capture_frame`
+  or GPU frame times. `stickshift-web` (below) hosts it in a page.
 - **A browser host, `stickshift-web`.** `start(canvas, game, WebConfig)` runs a game in a page's
   `<canvas>`: it renders through `stickshift-render-web` and drives the platform-free `Session`
   once per `requestAnimationFrame` on the page's clock. It handles:
@@ -68,6 +70,13 @@ API**.
   uses a GPU API, so a second backend shares it rather than repeating it. `stickshift-render`
   re-exports each module under its old path, so `stickshift_render::lights` and the rest still
   resolve, and the Metal backend renders exactly as before (its pixel hashes are unchanged).
+- **The engine targets macOS and the browser.** The docs say so in place of "Apple-only" and the
+  planned iOS release, and the roadmap (`docs/ROADMAP.md`) is gone: there are no planned releases.
+  Release history stays here.
+- `scripts/preflight.sh --ios` is now `--metallib`: it requires full Xcode for precompiled shaders,
+  and no longer checks for the iOS Rust targets. Preflight also reports the browser toolchain (the
+  `wasm32-unknown-unknown` target and `wasm-bindgen`), as a warning only. The commented-out iOS
+  placeholder in `.cargo/config.toml` is removed.
 
 ### Fixed
 
@@ -576,7 +585,7 @@ contract. The C API keeps `STICKSHIFT_API_VERSION` 3: its additions (`STICKSHIFT
   meshes are expanded to one vertex per index on upload. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - **Physics will leave the engine.** A later release removes `stickshift-physics` and the scene's
   physics step; games that want physics will use `rapier3d` directly (see
-  [docs/ROADMAP.md](docs/ROADMAP.md)).
+  [docs/ROADMAP.md](https://github.com/parsabee/StickShiftEngine/blob/v0.1.0/docs/ROADMAP.md)).
 - **The crates are not published to crates.io.** Use them as path dependencies, or the C library
   from the release tarball or Homebrew.
 
@@ -926,7 +935,8 @@ workspace version and are not published to crates.io.
   crash WAVs were generated for this project and dedicated CC0 1.0. The HUD font is OFL. See
   `games/playable-demo/README.md`.
 
-[Unreleased]: https://github.com/parsabee/StickShiftEngine/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/parsabee/StickShiftEngine/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/parsabee/StickShiftEngine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parsabee/StickShiftEngine/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/parsabee/StickShiftEngine/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/parsabee/StickShiftEngine/compare/v0.2.0...v0.2.1

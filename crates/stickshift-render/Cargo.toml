@@ -23,7 +23,7 @@ astc-textures = []
 # Precompiled shaders. When ON, build.rs compiles shaders/rasterization.metal to a
 # .metallib ahead of time, the crate embeds it, and the backend loads it with
 # new_library_with_data, so no shader is compiled at runtime. This REQUIRES the
-# Metal toolchain (full Xcode; see scripts/preflight.sh --ios). OFF by default so a
+# Metal toolchain (full Xcode; see scripts/preflight.sh --metallib). OFF by default so a
 # development build needs only the Command Line Tools (shaders then compile at
 # runtime via new_library_with_source). Release builds turn it on, and CI tests
 # both ways.

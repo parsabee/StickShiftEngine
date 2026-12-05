@@ -34,8 +34,7 @@
 //! far as the visible world and fade out inside the fog over the last
 //! [`SHADOW_FADE_FRACTION`] of the slab. A renderer-level override
 //! ([`resolve_shadow_distance`], set through `MetalRenderer::set_shadow_distance`)
-//! can pull the slab in to a fixed, shorter depth — the future "shadow draw
-//! distance" quality setting — but never push it past the fog. With the default
+//! can pull the slab in to a fixed, shorter depth, but never push it past the fog. With the default
 //! fog that is a 165-unit slab, which is why the map is [`SHADOW_MAP_SIZE`] = 4096²:
 //! one bigger map rather than cascades keeps the single-lookup shader and the
 //! snapping guarantee below. [`fit_shadow_frustum`] each frame:

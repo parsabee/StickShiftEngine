@@ -26,7 +26,7 @@ The frame's CPU decisions come from `stickshift-render-shared`, the same code th
 uses. The shaders in `shaders/` are a function-by-function port of
 `stickshift-render/shaders/rasterization.metal`, so a change to the look changes both.
 
-Not yet: `capture_frame`, and GPU frame times.
+Not supported: `capture_frame` (it returns `false`), and GPU frame times.
 
 ## Use
 

@@ -87,10 +87,9 @@ Repeated runs agree within a few percent.
 - **Triangle count is cheap on this GPU.** A million triangles across 16 draws takes 0.92 ms of GPU
   time and 0.74 ms of CPU time (mostly encoding two passes over large index buffers).
 - **Nothing here is near a frame budget.** The heaviest scenario uses well under 10% of a 120 Hz
-  frame on either processor. The interesting numbers will come from iPhone hardware.
+  frame on either processor.
 
 ## Adding results
 
 Run the example on another machine and add a section for it: the device (the first line of the
-output), the OS version, the engine version or commit, and the table. iPhone results will come
-with iOS support in v0.9.
+output), the OS version, the engine version or commit, and the table.

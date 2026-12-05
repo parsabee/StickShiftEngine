@@ -163,8 +163,7 @@ list; `submit` replays that list into both passes. The list keeps its capacity, 
 the steady state still allocates nothing.
 
 **TBDR store actions.** The scene pass's MSAA attachments resolve in-tile and are
-discarded (and will be memoryless on iOS, via the `MSAA_MEMORYLESS` hook, once iOS is
-supported). The shadow map is the opposite: written by one pass
+discarded (and are memoryless when built for iOS, via the `MSAA_MEMORYLESS` hook). The shadow map is the opposite: written by one pass
 and sampled by the next, so it is `Private` (never `Memoryless`) with a `Store` depth
 store action. Getting this wrong is silent — the scene would sample garbage — so the
 texture's storage/usage is asserted at creation and the store action every time the

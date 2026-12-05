@@ -70,8 +70,8 @@ These are targets, not CI-enforced: there is no coverage tooling in CI yet.
 - Golden pixel hashes for the renderer.
 - Metal API Validation on for the smoke run; Xcode GPU frame capture reviewed after renderer
   changes.
-- **Feature-gate or `#[cfg]` risky parallel work** so the main path never breaks: e.g. iOS code
-  behind `#[cfg(target_os = "ios")]`.
+- **Feature-gate or `#[cfg]` risky parallel work** so the main path never breaks: e.g. browser code
+  behind `#[cfg(target_arch = "wasm32")]`.
 - The `stickshift-render-api` seam makes a renderer rewrite unable to leak into other crates.
 
 ### 3.6 Documentation standard
@@ -91,5 +91,6 @@ These are targets, not CI-enforced: there is no coverage tooling in CI yet.
 - **Renderer (GPU, not unit-testable):** golden pixel hashes plus Metal validation plus Instruments;
   each buffer or frames-in-flight change lands and is validated on its own.
 - **Physics:** the despawn use-after-free test was written *before* the removal API, and stays.
-- **iOS (v0.9):** a physical-device run is required for platform and GPU-performance changes (the
-  simulator is not valid for GPU performance); signing is set up before engine changes pile up.
+- **Browser:** changes to `stickshift-render-web` keep its parity tests against the Metal backend
+  passing, and changes to `stickshift-web` keep its headless-Chrome tests (`tests/browser.rs`)
+  passing.
