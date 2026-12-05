@@ -15,8 +15,9 @@
 <br>
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![MSRV](https://img.shields.io/badge/rust-1.91%2B-orange?logo=rust)](rust-toolchain.toml)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20iOS%20(planned)-lightgrey?logo=apple)](#prerequisites)
-[![Graphics](https://img.shields.io/badge/graphics-Metal-8A2BE2?logo=apple)](docs/ARCHITECTURE.md)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20web%20%7C%20iOS%20(planned)-lightgrey)](#prerequisites)
+[![Graphics](https://img.shields.io/badge/graphics-Metal%20%7C%20WebGPU-8A2BE2)](docs/ARCHITECTURE.md)
+[![WebAssembly](https://img.shields.io/badge/WebAssembly-wasm32-654FF0?logo=webassembly&logoColor=white)](crates/stickshift-web)
 
 [Quick start](#quick-start) ·
 [Documentation](#documentation) ·
