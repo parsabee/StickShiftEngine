@@ -7,8 +7,9 @@
 //! The frame works as the Metal backend's does. Draws, lights and overlay quads
 //! are recorded through the frame; the frame's light block is captured at its
 //! first draw; and `submit` uploads the frame's uniforms and encodes a
-//! depth-only shadow pass, then one 4× MSAA scene pass (sky, lit draws,
-//! overlay) resolved into the target.
+//! depth-only shadow pass, the particle compute pass (move the particles
+//! there, spawn the new ones), then one 4× MSAA scene pass (sky, lit draws,
+//! particles, overlay) resolved into the target.
 //!
 //! Unlike Metal there is no frames-in-flight ring: each frame's uniforms go up
 //! with [`wgpu::Queue::write_buffer`], which wgpu orders after the GPU work
@@ -26,7 +27,7 @@ use stickshift_render_shared::deindex::deindex;
 use stickshift_render_shared::lights::{
     ClusterInfo, GpuLight, LightBins, CLUSTER_COUNT, MAX_LIGHT_INDICES,
 };
-use stickshift_render_shared::particles::ParticlePlanner;
+use stickshift_render_shared::particles::{ParticleFrame, ParticlePlanner};
 use stickshift_render_shared::registry::Registry;
 use stickshift_render_shared::shadow::{
     fit_shadow_frustum, resolve_shadow_distance, shadow_distance_for_fog, shadow_map_size_for,
@@ -38,6 +39,7 @@ use stickshift_render_shared::vertex::{
 
 use crate::error::WebGpuError;
 use crate::mips;
+use crate::particles::ParticleGpu;
 use crate::pipelines::{Pipelines, DEPTH_FORMAT, MSAA_SAMPLES};
 use crate::pod::{bytes_of, slice_bytes, DrawUniforms, OverlayVertex};
 
@@ -207,7 +209,13 @@ pub struct WebGpuRenderer {
     rejected_lights: u64,
     dropped_lights: u64,
     submitted_frames: u64,
+
+    // Particles: the planner decides what to spawn and which slots are live
+    // (`stickshift_render_shared::particles`); the GPU spawns, moves and draws
+    // them (`crate::particles`), or, where the device rejected the particle
+    // pipelines, the frame draws without them and says why.
     particles: ParticlePlanner,
+    particle_gpu: Result<ParticleGpu, String>,
 }
 
 impl WebGpuRenderer {
@@ -291,7 +299,8 @@ impl WebGpuRenderer {
             target,
             color_format,
             depth_clip_control,
-        ))
+        )
+        .await)
     }
 
     /// A renderer drawing into an offscreen `width` × `height` texture (BGRA8,
@@ -321,10 +330,11 @@ impl WebGpuRenderer {
             Target::Offscreen { texture },
             color_format,
             depth_clip_control,
-        ))
+        )
+        .await)
     }
 
-    fn build(
+    async fn build(
         device: wgpu::Device,
         queue: wgpu::Queue,
         adapter_info: wgpu::AdapterInfo,
@@ -333,6 +343,7 @@ impl WebGpuRenderer {
         depth_clip_control: bool,
     ) -> Self {
         let pipelines = Pipelines::new(&device, color_format, depth_clip_control);
+        let particle_gpu = ParticleGpu::new(&device, &pipelines.frame_layout, color_format).await;
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -464,9 +475,18 @@ impl WebGpuRenderer {
             dropped_lights: 0,
             submitted_frames: 0,
             particles: ParticlePlanner::new(),
+            particle_gpu,
         };
         renderer.set_render_settings(&render_settings);
         renderer
+    }
+
+    /// Why particles are not drawn, if they are not: the device's message when
+    /// it rejected the particle pipelines. They are still scheduled, as the
+    /// seam says, and everything else draws. `None` where they draw.
+    #[must_use]
+    pub fn particle_error(&self) -> Option<&str> {
+        self.particle_gpu.as_ref().err().map(String::as_str)
     }
 
     /// The GPU adapter: its name, backend (`BrowserWebGpu`, `Metal`) and driver.
@@ -885,6 +905,7 @@ impl WebGpuRenderer {
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame,
         shading: &FrameShading,
+        particles: &ParticleFrame,
     ) {
         let (msaa_color, msaa_depth) = self.msaa_views(frame.width, frame.height);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -932,6 +953,12 @@ impl WebGpuRenderer {
             }
             pass.set_vertex_buffer(0, draw.buffer.slice(..));
             pass.draw(0..draw.vertex_count, 0..1);
+        }
+
+        // Particles, after the geometry they are depth-tested against and
+        // before the overlay.
+        if let Ok(gpu) = &self.particle_gpu {
+            gpu.draw(&mut pass, &shading.frame_group, particles);
         }
 
         if !self.overlay_vertices.is_empty() {
@@ -1266,6 +1293,15 @@ impl FrameRecorder for WebGpuRenderer {
         self.upload_lights(shading.view_projection, frame.width, frame.height);
         self.upload_draws();
         self.upload_overlay(frame.width, frame.height);
+        let particles = self.particles.take_frame();
+        if let Ok(gpu) = &self.particle_gpu {
+            gpu.upload(
+                &self.queue,
+                &particles,
+                shading.view_projection,
+                self.light.camera_position,
+            );
+        }
 
         let mut encoder = self
             .device
@@ -1275,7 +1311,10 @@ impl FrameRecorder for WebGpuRenderer {
         if shading.casts_shadows {
             self.encode_shadow_pass(&mut encoder, &shading);
         }
-        self.encode_scene_pass(&mut encoder, &frame, &shading);
+        if let Ok(gpu) = &self.particle_gpu {
+            gpu.encode_compute(&mut encoder, &particles);
+        }
+        self.encode_scene_pass(&mut encoder, &frame, &shading, &particles);
         self.queue.submit([encoder.finish()]);
         if let Some(texture) = frame.surface_texture {
             self.queue.present(texture);
@@ -1290,9 +1329,6 @@ impl FrameRecorder for WebGpuRenderer {
                 surface.configure(&self.device, config);
             }
         }
-        // Particles are scheduled but not yet drawn: take the frame's work so
-        // it does not pile up.
-        let _ = self.particles.take_frame();
         self.overlay_vertices.clear();
         self.overlay_textures.clear();
         self.submitted_frames += 1;

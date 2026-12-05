@@ -207,19 +207,50 @@ fn turning_shadows_off_frees_the_map_and_removes_the_shadow() {
 }
 
 #[test]
-fn particles_are_scheduled_but_not_drawn() {
+fn particles_are_drawn_and_go_when_they_die() {
     let Some(mut with) = offscreen() else { return };
     let Some(mut without) = offscreen() else {
         return;
     };
-    let emitter = with.create_emitter(&EmitterParams::default());
-    with.place_emitter(emitter, &Transform::identity(), Vec3::ZERO);
-    with.emit(emitter, 100);
+    assert_eq!(with.particle_error(), None, "the particle pipelines build");
+    // A burst of big white points in front of the box, lit up at once.
+    let emitter = with.create_emitter(&EmitterParams {
+        lifetime: [0.5, 0.5],
+        speed: [0.0, 0.0],
+        radius: 0.4,
+        size: [0.5, 0.5],
+        color: [[2.0, 2.0, 2.0, 1.0], [2.0, 2.0, 2.0, 1.0]],
+        ..EmitterParams::default()
+    });
+    with.place_emitter(
+        emitter,
+        &Transform::from_position(Vec3::new(0.0, 0.0, 1.0)),
+        Vec3::ZERO,
+    );
+    with.emit(emitter, 40);
     with.advance_particles(1.0 / 60.0);
-    with.shift_particles(Vec3::X);
+    with.shift_particles(Vec3::new(0.0, 0.0, 0.1));
     Scene::LitBox.render(&mut with);
     Scene::LitBox.render(&mut without);
+    let lit = with.read_pixels().expect("a frame");
+    let plain = without.read_pixels().expect("a frame");
+    let brighter = lit
+        .chunks_exact(4)
+        .zip(plain.chunks_exact(4))
+        .filter(|(a, b)| a[..3].iter().zip(&b[..3]).all(|(x, y)| x >= y) && a != b)
+        .count();
+    assert!(
+        brighter > (WIDTH * HEIGHT / 20) as usize,
+        "additive particles brighten the frame: {brighter} pixels"
+    );
+
+    // Past their half second they are gone, and the frame is as without.
+    for _ in 0..40 {
+        with.advance_particles(1.0 / 60.0);
+        Scene::LitBox.render(&mut with);
+    }
     with.destroy_emitter(emitter);
+    Scene::LitBox.render(&mut without);
     assert_eq!(with.read_pixels(), without.read_pixels());
 }
 

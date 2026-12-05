@@ -110,6 +110,9 @@ pub async fn start<G: Game + 'static>(
     let mut renderer = WebGpuRenderer::from_canvas(canvas.clone(), view.width, view.height)
         .await
         .map_err(StartError::Renderer)?;
+    if let Some(why) = renderer.particle_error() {
+        web_sys::console::warn_1(&format!("particles are off: {why}").into());
+    }
 
     let mut lp = Loop::new();
     if config.audio {

@@ -15,9 +15,9 @@ use stickshift_camera::Camera;
 use stickshift_math::glam::{Mat4, Quat, Vec3};
 use stickshift_math::Transform;
 use stickshift_render_api::{
-    Atmosphere, Bolt, ColorSpace, FrameRecorder, Light, MaterialParams, MeshData, MeshHandle,
-    OverlayFill, OverlayQuad, PipelineDescriptor, PipelineHandle, PipelineKind, Rainbow,
-    RenderDevice, SunSky, TextureData,
+    Atmosphere, Bolt, ColorSpace, EmitterParams, Floor, FrameRecorder, Light, MaterialParams,
+    MeshData, MeshHandle, OverlayFill, OverlayQuad, ParticleBlend, ParticleFacing, ParticleSystem,
+    PipelineDescriptor, PipelineHandle, PipelineKind, Rainbow, RenderDevice, SunSky, TextureData,
 };
 use stickshift_render_web::WebGpuRenderer;
 
@@ -519,4 +519,95 @@ fn fog<R: RenderDevice + FrameRecorder>(r: &mut R) {
         r.draw_mesh_matrix(block, model, &MaterialParams::default());
     }
     r.submit();
+}
+
+/// Sparks, smoke and marks on the road, as a game makes them, over `frames`
+/// frames at 60 a second: a burst of bright sparks thrown up, streaking and
+/// bouncing off the ground (additive); a moving emitter puffing grey smoke
+/// that grows and fades (alpha); and dark squares lying flat on the ground,
+/// turned (alpha, flat). Each frame advances the particles, then draws a grey
+/// ground and a cube; the last is the one to read.
+pub fn particles<R: RenderDevice + FrameRecorder + ParticleSystem>(r: &mut R, frames: u32) {
+    let (vertex_color, _) = pipelines(r);
+    let road = ground(r, [-6.0, 6.0, -12.0, 4.0], 0.0, [0.35, 0.35, 0.37]);
+    let block = cube(r, [0.2, 0.3, 0.7]);
+    let sparks = r.create_emitter(&EmitterParams {
+        lifetime: [0.5, 0.9],
+        speed: [2.0, 4.0],
+        direction: Vec3::new(0.3, 1.0, 0.2),
+        spread_deg: 50.0,
+        radius: 0.05,
+        gravity: Vec3::new(0.0, -9.8, 0.0),
+        floor: Some(Floor {
+            height: 0.0,
+            bounce: 0.4,
+            friction: 0.3,
+        }),
+        size: [0.06, 0.03],
+        color: [[6.0, 3.0, 0.8, 1.0], [2.0, 0.4, 0.1, 0.0]],
+        stretch: 0.04,
+        ..EmitterParams::default()
+    });
+    r.place_emitter(
+        sparks,
+        &Transform::from_position(Vec3::new(-0.8, 0.2, 0.0)),
+        Vec3::ZERO,
+    );
+    r.emit(sparks, 150);
+    let smoke = r.create_emitter(&EmitterParams {
+        rate: 90.0,
+        lifetime: [0.8, 1.2],
+        speed: [0.3, 0.8],
+        spread_deg: 30.0,
+        radius: 0.1,
+        inherit: 0.2,
+        drag: 0.8,
+        size: [0.25, 0.9],
+        color: [[0.55, 0.55, 0.58, 0.7], [0.4, 0.4, 0.42, 0.0]],
+        blend: ParticleBlend::Alpha,
+        ..EmitterParams::default()
+    });
+    let marks = r.create_emitter(&EmitterParams {
+        lifetime: [5.0, 5.0],
+        speed: [0.0, 0.0],
+        spread_deg: 0.0,
+        radius: 0.6,
+        size: [0.3, 0.3],
+        color: [[0.02, 0.02, 0.02, 0.8], [0.02, 0.02, 0.02, 0.8]],
+        blend: ParticleBlend::Alpha,
+        facing: ParticleFacing::Flat,
+        ..EmitterParams::default()
+    });
+    r.place_emitter(
+        marks,
+        &Transform::from_position_rotation(
+            Vec3::new(1.2, 0.01, 0.5),
+            Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+        ),
+        Vec3::ZERO,
+    );
+    r.emit(marks, 12);
+    camera(r, Vec3::new(0.0, 1.6, 4.0), Vec3::new(0.0, 0.5, 0.0));
+    let dt = 1.0 / 60.0;
+    for frame in 0..frames {
+        let x = 0.6 - frame as f32 * 0.04;
+        r.place_emitter(
+            smoke,
+            &Transform::from_position(Vec3::new(x, 0.3, -0.5)),
+            Vec3::new(-2.4, 0.0, 0.0),
+        );
+        r.advance_particles(dt);
+        r.begin_frame();
+        r.set_pipeline(vertex_color);
+        r.draw_mesh(road, &Transform::identity(), &MaterialParams::default());
+        r.draw_mesh(
+            block,
+            &Transform::from_position_rotation(
+                Vec3::new(0.3, 0.5, -1.5),
+                Quat::from_rotation_y(0.4),
+            ),
+            &MaterialParams::default(),
+        );
+        r.submit();
+    }
 }

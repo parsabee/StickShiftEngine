@@ -59,9 +59,9 @@ does (light clusters, shadow fit, uniform layouts, de-indexing), and its WGSL
 (`stickshift-render-web/shaders/`) is a function-by-function port of `rasterization.metal`, so a
 change to the look changes both. Its parity tests (`stickshift-render-web/tests/parity.rs`) render
 a set of scenes (lighting, textures, the overlay, the sun, shadows, point and spot lights, clear
-coat, the atmosphere, fog) through both backends on a Mac and require the frames to agree within a
-small tolerance; today they are identical. `wgpu` reaches the process only through it. Not yet
-ported: drawing particles (they are scheduled), frame capture, and GPU frame times.
+coat, the atmosphere, fog, particles) through both backends on a Mac and require the frames to
+agree within a small tolerance; today they are identical. `wgpu` reaches the process only through
+it. Not yet ported: frame capture, and GPU frame times.
 
 **The browser host.** `stickshift-web` runs a game in a page: `start(canvas, game, config)` builds
 a `WebGpuRenderer` for the canvas (`WebGpuRenderer::from_canvas`, so the host names no `wgpu`) and
