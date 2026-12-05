@@ -11,6 +11,13 @@ API**.
 
 ### Added
 
+- **Touch input.** `InputState::touches()` lists the fingers on the view, each a `Touch` (an `id`
+  and its place in points) from the touch that put it down until it lifts, in the order they
+  touched; `release_all` lets go of them too. Hosts report them as `HostEvent::TouchDown`,
+  `TouchMove` and `TouchUp`: the winit runner from winit's touch events, and `stickshift-web` from
+  every touch pointer by its `pointerId` (a `pointercancel` lifts it). In the browser the first
+  finger is still the mouse as well, so a tap clicks; the other fingers are touches only. The
+  headless driver presses them with `touch_down`, `touch_move` and `touch_up`.
 - **The engine runs as WebAssembly, short of rendering.** Every crate but the Metal renderer builds
   for `wasm32-unknown-unknown`, and the loop runs there. On wasm32 the engine reads the browser's
   clock (`performance.now()`, through `web-time`), where `std::time::Instant::now` panics, and

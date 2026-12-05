@@ -69,7 +69,7 @@
 
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{ElementState, MouseButton as WinitMouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton as WinitMouseButton, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::monitor::MonitorHandle;
@@ -517,6 +517,17 @@ impl<G: Game> ApplicationHandler<EngineEvent> for EngineApp<'_, '_, G> {
                 let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
                 let (x, y) = cursor_to_logical(position, scale);
                 self.event(event_loop, HostEvent::Cursor(x, y));
+            }
+            WindowEvent::Touch(touch) => {
+                let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+                let (x, y) = cursor_to_logical(touch.location, scale);
+                let id = touch.id;
+                let host = match touch.phase {
+                    TouchPhase::Started => HostEvent::TouchDown { id, x, y },
+                    TouchPhase::Moved => HostEvent::TouchMove { id, x, y },
+                    TouchPhase::Ended | TouchPhase::Cancelled => HostEvent::TouchUp { id },
+                };
+                self.event(event_loop, host);
             }
             WindowEvent::Focused(false) => {
                 // macOS sends no key-up for a key released while another window

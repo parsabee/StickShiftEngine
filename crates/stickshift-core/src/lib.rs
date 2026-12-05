@@ -129,7 +129,7 @@ pub use game::Game;
 pub use graphics::{
     DrawDistance, GraphicsSettings, GraphicsState, RenderScale, ShadowDistance, ShadowQuality,
 };
-pub use input::{InputState, Key, MouseButton};
+pub use input::{InputState, Key, MouseButton, Touch};
 pub use record::{Recording, VideoError, VideoSummary, DEFAULT_RECORDING_FPS};
 pub use session::{Clock, HostEvent, Requests, Session, SettingsStore, View};
 pub use settings_menu::MenuCommand;

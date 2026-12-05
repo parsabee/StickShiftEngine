@@ -15,8 +15,10 @@
 //! - **The view** is the canvas's size in device pixels, followed as the page
 //!   lays it out again or moves to a display of another density.
 //! - **Input**: the canvas takes the keyboard when clicked, and keys are mapped
-//!   by position ([`key_from_code`]). The pointer is the mouse
-//!   ([`button_from_index`]).
+//!   by position ([`key_from_code`]). A mouse or a pen is the mouse
+//!   ([`button_from_index`]); every finger is a touch
+//!   ([`InputState::touches`](stickshift_core::InputState::touches)), and the
+//!   first is the mouse as well, so a tap clicks.
 //! - **Sound** starts at the player's first key, click or tap, the earliest a page
 //!   may start it; what the game asked for before then starts with it.
 //! - **Graphics settings** persist in `localStorage`, under the keys every

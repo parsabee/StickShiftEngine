@@ -151,6 +151,7 @@ pub async fn start<G: Game + 'static>(
     host.listen(target, "pointerdown", Host::pointer_down);
     host.listen(target, "pointerup", Host::pointer_up);
     host.listen(target, "pointermove", Host::pointer_move);
+    host.listen(target, "pointercancel", Host::pointer_cancel);
     // A tap lets the page start sound only as the finger lifts: a touch's
     // `pointerdown` is no user activation, its `pointerup`, `touchend` and the
     // `click` after them are.
@@ -415,9 +416,15 @@ impl<G: Game + 'static> Host<G> {
         // Keep the pointer's events while the button is down, even off the
         // canvas, so the release is never missed.
         let _ = self.canvas.set_pointer_capture(event.pointer_id());
-        self.send(cursor(event));
-        if let Some(button) = button_from_index(event.button()) {
-            self.send(HostEvent::MouseDown(button));
+        if let Some((x, y)) = finger(event) {
+            let id = touch_id(event);
+            self.send(HostEvent::TouchDown { id, x, y });
+        }
+        if is_mouse(event) {
+            self.send(cursor(event));
+            if let Some(button) = button_from_index(event.button()) {
+                self.send(HostEvent::MouseDown(button));
+            }
         }
     }
 
@@ -427,9 +434,30 @@ impl<G: Game + 'static> Host<G> {
         };
         // A tap's lift may start sound where its touch could not.
         self.open_audio();
-        self.send(cursor(event));
-        if let Some(button) = button_from_index(event.button()) {
-            self.send(HostEvent::MouseUp(button));
+        self.lift(event);
+    }
+
+    /// The platform took the pointer back (a touch interrupted by a gesture of
+    /// the system's, say): as if it had lifted.
+    fn pointer_cancel(&self, event: Event) {
+        if let Some(event) = event.dyn_ref::<PointerEvent>() {
+            self.lift(event);
+        }
+    }
+
+    /// The pointer of `event` lifted: its finger's touch ends, and if it is the
+    /// mouse, its button goes up.
+    fn lift(&self, event: &PointerEvent) {
+        if finger(event).is_some() {
+            self.send(HostEvent::TouchUp {
+                id: touch_id(event),
+            });
+        }
+        if is_mouse(event) {
+            self.send(cursor(event));
+            if let Some(button) = button_from_index(event.button()) {
+                self.send(HostEvent::MouseUp(button));
+            }
         }
     }
 
@@ -440,7 +468,14 @@ impl<G: Game + 'static> Host<G> {
     }
 
     fn pointer_move(&self, event: Event) {
-        if let Some(event) = event.dyn_ref::<PointerEvent>() {
+        let Some(event) = event.dyn_ref::<PointerEvent>() else {
+            return;
+        };
+        if let Some((x, y)) = finger(event) {
+            let id = touch_id(event);
+            self.send(HostEvent::TouchMove { id, x, y });
+        }
+        if is_mouse(event) {
             self.send(cursor(event));
         }
     }
@@ -510,6 +545,25 @@ fn css_size(canvas: &HtmlCanvasElement) -> (f64, f64) {
 /// The pointer's place on the canvas, in CSS pixels (the engine's points).
 fn cursor(event: &PointerEvent) -> HostEvent {
     HostEvent::Cursor(f64::from(event.offset_x()), f64::from(event.offset_y()))
+}
+
+/// Where the finger of a touch pointer is on the canvas, in CSS pixels, or
+/// `None` for a mouse or a pen.
+fn finger(event: &PointerEvent) -> Option<(f64, f64)> {
+    (event.pointer_type() == "touch")
+        .then(|| (f64::from(event.offset_x()), f64::from(event.offset_y())))
+}
+
+/// The id of the touch a pointer event is: its `pointerId`.
+fn touch_id(event: &PointerEvent) -> u64 {
+    u64::from(event.pointer_id().unsigned_abs())
+}
+
+/// Whether the pointer of `event` is the game's mouse: a mouse or a pen, or the
+/// first finger on a touch screen (its primary pointer), so a tap clicks as it
+/// would on any page. The other fingers are touches only.
+fn is_mouse(event: &PointerEvent) -> bool {
+    event.pointer_type() != "touch" || event.is_primary()
 }
 
 /// Whether the page may start sound now: `navigator.userActivation.isActive`,
