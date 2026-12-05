@@ -63,6 +63,9 @@ API**.
 
 ### Fixed
 
+- **`stickshift-web` starts sound at a tap.** A touch's `pointerdown` gives the page no user
+  activation, so on a phone or a tablet the deferred audio device never opened. The host now also
+  opens it at the tap's `pointerup`, `touchend` and `click`, which do.
 - The windowed runner builds on targets other than macOS: the stand-in for the Graphics menu there
   had fallen out of step with the menu's `sync`.
 
