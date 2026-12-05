@@ -571,8 +571,7 @@ impl<G: Game> ApplicationHandler<EngineEvent> for EngineApp<'_, '_, G> {
 
 // --- macOS-isolated helpers -------------------------------------------------
 //
-// These are deliberately small free functions. A platform split (iOS, v0.9) can
-// wrap them (or provide iOS variants) without touching `EngineApp`'s loop.
+// These are deliberately small free functions, kept apart from `EngineApp`'s loop.
 
 /// Say on stderr what a finished recording holds, or why it failed: the
 /// runner's one report ([`RunConfig::record`]).

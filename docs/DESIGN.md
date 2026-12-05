@@ -417,8 +417,8 @@ graph LR
     class A,B,O,C msaa;
 ```
 
-MSAA/depth storage is behind one `cfg` hook (`msaa_storage_mode()`) so the iOS build can make
-the attachments **memoryless**. The shadow map is deliberately *not* behind it: it is sampled by
+MSAA/depth storage is behind one `cfg` hook (`msaa_storage_mode()`), which makes the attachments
+**memoryless** when built for iOS. The shadow map is deliberately *not* behind it: it is sampled by
 the pass after the one that writes it, so it is `Private` with a `Store` store action on every
 platform (both asserted). The light's orthographic projection is refitted each frame to the camera
 frustum cut at the draw distance, where the fog goes opaque (165 units by default). A
@@ -463,5 +463,5 @@ before they existed (every pre-existing pixel hash is unchanged). See
 
 - [GETTING_STARTED.md](GETTING_STARTED.md) — build your own game on these seams.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — authoritative constraints (the *why*).
-- [ROADMAP.md](ROADMAP.md) — what each release contains, up to 1.0. · [INTEGRATION.md](INTEGRATION.md) — test/migration discipline.
+- [INTEGRATION.md](INTEGRATION.md) — test/migration discipline. · [CHANGELOG.md](../CHANGELOG.md) — what each release contains.
 - Inline API docs: `cargo doc --workspace --no-deps --open`.

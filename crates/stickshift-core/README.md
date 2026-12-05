@@ -109,8 +109,7 @@ step per frame); the windowed driver measures a real monotonic `Instant` delta
   `native_settings_menu: false` / `persist_graphics_settings: false` opt out, for
   games with their own UI. `quit_on_escape: false` hands Escape to the game, which
   quits with `EngineCtx::request_exit`. The headless driver never touches either. macOS-only bits
-  (window creation, event translation) are kept in small free functions to ease
-  a future `#[cfg]` platform split.
+  (window creation, event translation) are kept in small free functions.
 
 ## `Session`: the platform-free half of the windowed runner
 

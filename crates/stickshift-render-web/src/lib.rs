@@ -29,7 +29,7 @@
 //! WebGPU rejects them draws every frame without particles, and
 //! [`WebGpuRenderer::particle_error`] says why.
 //!
-//! # Not yet
+//! # Not supported
 //!
 //! - **Frame capture** for recording is not offered: `capture_frame` returns
 //!   `false`.

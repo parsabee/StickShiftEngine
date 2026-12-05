@@ -5,23 +5,22 @@
   <img src="docs/images/logo.svg" alt="Stick Shift Engine: a rust-red shift knob engraved with a five-speed gear pattern" width="340">
 </picture>
 
-**A Rust game engine for Apple platforms, rendering with raw Metal.**
+**A Rust game engine for macOS and the web, rendering with raw Metal and WebGPU.**
 
 [![CI](https://github.com/parsabee/StickShiftEngine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/parsabee/StickShiftEngine/actions/workflows/ci.yml)
 [![Docs](https://github.com/parsabee/StickShiftEngine/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/parsabee/StickShiftEngine/actions/workflows/docs.yml)
 [![API docs](https://img.shields.io/badge/docs-API%20reference-blue?logo=rust)](https://parsabee.github.io/StickShiftEngine/)
 [![Release](https://img.shields.io/github/v/release/parsabee/StickShiftEngine?include_prereleases)](https://github.com/parsabee/StickShiftEngine/releases)
-[![Status](https://img.shields.io/badge/status-pre--release%20%C2%B7%20active%20development-orange)](#project-status)
+[![Status](https://img.shields.io/badge/status-pre--release-orange)](#project-status)
 <br>
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![MSRV](https://img.shields.io/badge/rust-1.91%2B-orange?logo=rust)](rust-toolchain.toml)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20web%20%7C%20iOS%20(planned)-lightgrey)](#prerequisites)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20web-lightgrey)](#prerequisites)
 [![Graphics](https://img.shields.io/badge/graphics-Metal%20%7C%20WebGPU-8A2BE2)](docs/ARCHITECTURE.md)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-wasm32-654FF0?logo=webassembly&logoColor=white)](crates/stickshift-web)
 
 [Quick start](#quick-start) ·
 [Documentation](#documentation) ·
-[Roadmap](docs/ROADMAP.md) ·
 [Contributing](#contributing)
 
 <img src="docs/images/buildings.gif" alt="An elevated freeway curving between downtown towers on a sunny afternoon, traffic on it, the buildings casting real-time shadows, the far blocks fading into haze" width="32%">
@@ -32,20 +31,20 @@
 
 ---
 
-Stick Shift Engine is a Cargo workspace of focused `stickshift-*` crates for building games on **macOS and
-iPhone**. Because both platforms use Metal natively, raw Metal is *one* code path, not two, and a
-backend-agnostic render seam keeps the door open for a future portable backend without touching
-engine logic.
+Stick Shift Engine is a Cargo workspace of focused `stickshift-*` crates for building games that run
+on **macOS and in the browser** (WebAssembly). On a Mac it renders with raw Metal; in a page it
+renders with WebGPU. Both backends sit behind one backend-agnostic render seam, so engine and game
+code never touch either GPU API.
 
 The engine is **rasterization-only**. A game is a Rust crate that implements `Game`; the engine runs
-its loop, world, streaming, physics, audio and rendering. See the [roadmap](docs/ROADMAP.md).
+its loop, world, streaming, physics, audio and rendering.
 
 > [!NOTE]
-> Stick Shift Engine is **under active development**. The current release is
-> [`v0.3.0`](https://github.com/parsabee/StickShiftEngine/releases/tag/v0.3.0). A game uses the engine from source, as Cargo git dependencies pinned to a release tag (see
+> Stick Shift Engine is pre-1.0. The current release is
+> [`v0.4.0`](https://github.com/parsabee/StickShiftEngine/releases/tag/v0.4.0). A game uses the engine from source, as Cargo git dependencies pinned to a release tag (see
 > [Using the engine in a game](#using-the-engine-in-a-game)). The public API may change between
-> releases (see [CHANGELOG.md](CHANGELOG.md)). macOS is the supported platform today; iOS support
-> is planned for v0.9, right before 1.0 ([#2](https://github.com/parsabee/StickShiftEngine/issues/2)).
+> releases (see [CHANGELOG.md](CHANGELOG.md)). It runs on macOS (Metal) and in the browser
+> (WebAssembly and WebGPU).
 
 ## Table of contents
 
@@ -111,27 +110,22 @@ its loop, world, streaming, physics, audio and rendering. See the [roadmap](docs
 
 ### Prerequisites
 
-Stick Shift Engine is **Apple-only** (macOS today, iOS planned). Check your toolchain before building:
+The engine is built on a Mac, for macOS and for the browser. Check your toolchain before building:
 
 ```sh
-./scripts/preflight.sh          # deps needed to build the engine today
-./scripts/preflight.sh --ios    # also require the iOS + precompiled .metallib toolchain
+./scripts/preflight.sh               # deps needed to build the engine
+./scripts/preflight.sh --metallib    # also require full Xcode, for precompiled .metallib shaders
 ```
-
-There are two tiers of dependencies:
 
 | Tier | Tools | Needed for |
 |---|---|---|
-| **Required now** | macOS · Rust ≥ 1.91 (`cargo`/`rustc`, MSRV enforced by cargo) · Apple `clang` + macOS SDK (Command Line Tools) | Building and running the engine on macOS |
-| **iOS / `.metallib`** | Full **Xcode** (`metal`/`metallib` shader compiler) · `rustup` + `aarch64-apple-ios`(`-sim`) targets | Release builds with precompiled `.metallib` shaders, and iOS builds (v0.9) |
+| **Required** | macOS · Rust ≥ 1.91 (`cargo`/`rustc`, MSRV enforced by cargo) · Apple `clang` + macOS SDK (Command Line Tools) | Building and running the engine on macOS |
+| **`.metallib`** | Full **Xcode** (`metal`/`metallib` shader compiler) | Release builds with precompiled `.metallib` shaders |
+| **Web** | `rustup target add wasm32-unknown-unknown` · [`wasm-bindgen-cli`](https://crates.io/crates/wasm-bindgen-cli) | Building a game for the browser ([`stickshift-web`](crates/stickshift-web)) |
 
 The Command Line Tools alone (`xcode-select --install`) cover development, because development
-builds compile shaders at runtime. Full Xcode is needed to build the release way, with
-precompiled shaders, and for iOS (v0.9). The iOS targets are not needed yet:
-
-```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim   # iOS (v0.9) only
-```
+builds compile shaders at runtime. Full Xcode is needed only to build the release way, with
+precompiled shaders.
 
 **Toolchain:** `rust-toolchain.toml` pins `1.91.0` (with `rustfmt`, `clippy` and
 `rust-analyzer`). rustup (the recommended setup) and CI honour it, and cargo also enforces the MSRV
@@ -165,8 +159,8 @@ commit, with `rev`); every engine crate names the same one:
 
 ```toml
 [dependencies]
-stickshift-core = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.3.0" }
-stickshift-scene = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.3.0" }
+stickshift-core = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.4.0" }
+stickshift-scene = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.4.0" }
 ```
 
 [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) goes from an empty crate to a game the engine
@@ -187,12 +181,10 @@ and rustdoc. The prototype's provenance is recorded in [docs/ARCHITECTURE.md](do
 | `v0.2.0` | Point and spot lights and emissive materials, a host-driven loop (`Session`) with a core that builds for iOS, and the engine as Rust crates only |
 | `v0.2.1` | Imported glTF material names, and a moving sun keeps its highlights and shadows steady |
 | `v0.2.2` | The sky grades by elevation, so the world meets the horizon without a seam |
-| `v0.3.0` (current) | GPU particles and marks on the ground, clear coat, the atmosphere (fog, rainbows, lightning), audio layers, recording to a movie and diagnostics capture, and iPhone and iPad screens on a Mac |
-| `v0.4` | Planned: instanced drawing, and the rest of the particles |
-| `v0.9` | Planned: iOS and full Xcode support, right before 1.0 ([#2](https://github.com/parsabee/StickShiftEngine/issues/2)) |
+| `v0.3.0` | GPU particles and marks on the ground, clear coat, the atmosphere (fog, rainbows, lightning), audio layers, recording to a movie and diagnostics capture, and iPhone and iPad screens on a Mac |
+| `v0.4.0` (current) | The engine in the browser: WebAssembly builds, a WebGPU backend that matches the Metal one, a browser host, and touch input |
 
-- Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
-- Open work: [GitHub issues](https://github.com/parsabee/StickShiftEngine/issues)
+What each release changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
@@ -212,7 +204,6 @@ Guides and design docs:
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Build your own game on the engine |
 | [docs/DESIGN.md](docs/DESIGN.md) | Diagrams: component, UML class and sequence diagrams (Mermaid) of the layers, the render seam, the frame loop, streaming, and asset load |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Intentional constraints, the render seam, and workspace layout |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | What each release contains, up to 1.0 |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Renderer CPU and GPU frame times on real hardware, and how to measure them |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Integration, testing and migration discipline |
 | [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
@@ -243,8 +234,7 @@ Physics uses [rapier](https://rapier.rs) through `stickshift-physics`.
 
 ## Contributing
 
-Work is tracked as [GitHub issues](https://github.com/parsabee/StickShiftEngine/issues); the
-[roadmap](docs/ROADMAP.md) says what each release contains.
+Bugs and changes are tracked as [GitHub issues](https://github.com/parsabee/StickShiftEngine/issues).
 
 Every change must keep the CI gates green (see [docs/INTEGRATION.md](docs/INTEGRATION.md)):
 
