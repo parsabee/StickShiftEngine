@@ -51,6 +51,7 @@ struct Seen {
     w_down: Cell<bool>,
     left_down: Cell<bool>,
     cursor: Cell<Option<(f64, f64)>>,
+    touches: RefCell<Vec<(u64, f64, f64)>>,
     surface: Cell<(u32, u32)>,
     deferred: Cell<bool>,
     /// Settings for the game to ask for at its next update.
@@ -73,6 +74,12 @@ impl Game for Probe {
         seen.left_down
             .set(ctx.input().is_mouse_down(MouseButton::Left));
         seen.cursor.set(ctx.input().cursor_position());
+        *seen.touches.borrow_mut() = ctx
+            .input()
+            .touches()
+            .iter()
+            .map(|touch| (touch.id, touch.x, touch.y))
+            .collect();
         seen.deferred.set(ctx.audio().is_deferred());
         if let Some(settings) = seen.settings.borrow_mut().take() {
             ctx.set_graphics_settings(settings);
@@ -374,6 +381,29 @@ fn key(kind: &str, code: &str) -> KeyboardEvent {
     KeyboardEvent::new_with_keyboard_event_init_dict(kind, &init).unwrap()
 }
 
+/// A finger's pointer event: pointer `id`, the first finger down if `primary`.
+fn finger(
+    kind: &str,
+    canvas: &HtmlCanvasElement,
+    id: i32,
+    primary: bool,
+    x: i32,
+    y: i32,
+) -> PointerEvent {
+    let rect = canvas.get_bounding_client_rect();
+    let init = PointerEventInit::new();
+    init.set_pointer_id(id);
+    init.set_pointer_type("touch");
+    init.set_is_primary(primary);
+    init.set_button(0);
+    init.set_buttons(u16::from(kind == "pointerdown" || kind == "pointermove"));
+    init.set_client_x(rect.left() as i32 + x);
+    init.set_client_y(rect.top() as i32 + y);
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    PointerEvent::new_with_event_init_dict(kind, &init).unwrap()
+}
+
 fn pointer(kind: &str, canvas: &HtmlCanvasElement, x: i32, y: i32) -> PointerEvent {
     let rect = canvas.get_bounding_client_rect();
     let init = PointerEventInit::new();
@@ -527,6 +557,54 @@ async fn keys_and_the_pointer_reach_the_game() {
     canvas.blur().unwrap();
     frames(3).await;
     assert!(!seen.w_down.get(), "blur releases W");
+    running.stop();
+}
+
+#[wasm_bindgen_test]
+async fn each_finger_reaches_the_game_as_a_touch_and_the_first_as_the_mouse() {
+    let Some((running, seen, canvas)) = probe(private_settings("touch")).await else {
+        return;
+    };
+    frames(2).await;
+    let touches = || seen.touches.borrow().clone();
+
+    // Two fingers down: each a touch by its pointer's id, and the first the
+    // mouse too, so a tap clicks.
+    canvas
+        .dispatch_event(&finger("pointerdown", &canvas, 11, true, 30, 20))
+        .unwrap();
+    canvas
+        .dispatch_event(&finger("pointerdown", &canvas, 12, false, 200, 100))
+        .unwrap();
+    frames(3).await;
+    assert_eq!(touches(), [(11, 30.0, 20.0), (12, 200.0, 100.0)]);
+    assert!(seen.left_down.get(), "the first finger presses the mouse");
+    assert_eq!(
+        seen.cursor.get(),
+        Some((30.0, 20.0)),
+        "only the first moves it"
+    );
+
+    // The second moves alone.
+    canvas
+        .dispatch_event(&finger("pointermove", &canvas, 12, false, 220, 90))
+        .unwrap();
+    frames(3).await;
+    assert_eq!(touches(), [(11, 30.0, 20.0), (12, 220.0, 90.0)]);
+    assert_eq!(seen.cursor.get(), Some((30.0, 20.0)));
+
+    // The first lifts, letting go of the mouse; the second is cancelled.
+    canvas
+        .dispatch_event(&finger("pointerup", &canvas, 11, true, 30, 20))
+        .unwrap();
+    frames(3).await;
+    assert_eq!(touches(), [(12, 220.0, 90.0)]);
+    assert!(!seen.left_down.get(), "the mouse is up");
+    canvas
+        .dispatch_event(&finger("pointercancel", &canvas, 12, false, 220, 90))
+        .unwrap();
+    frames(3).await;
+    assert!(touches().is_empty(), "a cancelled finger lifts");
     running.stop();
 }
 

@@ -14,7 +14,9 @@ Run a Stick Shift Engine game in a web page: a `<canvas>`, WebGPU and the browse
 - **Keys:** the canvas is made focusable and takes the keyboard when clicked. Keys are mapped by
   position (`KeyboardEvent.code`), so WASD stays put on any layout. The game's keys do not scroll
   the page.
-- **The pointer:** it is the mouse. The right button opens no context menu.
+- **The pointer:** a mouse or a pen is the mouse. The right button opens no context menu.
+- **Touch:** every finger is a touch (`InputState::touches`), by its `pointerId`, from down to up
+  (or cancel). The first finger is the mouse as well, so a tap clicks.
 - **Focus:** a blur or a hidden tab releases held input. A hidden tab also restarts the clock.
 - **Sound:** the device opens at the player's first real key, click or tap (`navigator.userActivation`),
   the earliest a page may start sound. Loops the game started before then begin with it.

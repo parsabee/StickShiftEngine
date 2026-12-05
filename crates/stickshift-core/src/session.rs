@@ -162,8 +162,8 @@ pub enum Clock {
 
 /// One platform event, as [`Session::event`] takes it.
 ///
-/// Append-only (touch and game-controller input are the expected additions): a
-/// match on it needs a wildcard arm.
+/// Append-only (game-controller input is the expected addition): a match on it
+/// needs a wildcard arm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum HostEvent {
@@ -185,6 +185,31 @@ pub enum HostEvent {
     MouseUp(MouseButton),
     /// The cursor moved to `(x, y)`, in logical points from the view's top-left.
     Cursor(f64, f64),
+    /// A finger touched the view at `(x, y)`, in logical points from its
+    /// top-left. `id` names the finger until it lifts
+    /// ([`InputState::touches`](crate::InputState::touches)).
+    TouchDown {
+        /// Which finger, until it lifts.
+        id: u64,
+        /// Where across the view, in points.
+        x: f64,
+        /// Where down the view, in points.
+        y: f64,
+    },
+    /// The finger `id` moved to `(x, y)`.
+    TouchMove {
+        /// Which finger.
+        id: u64,
+        /// Where across the view, in points.
+        x: f64,
+        /// Where down the view, in points.
+        y: f64,
+    },
+    /// The finger `id` lifted, or the platform cancelled its touch.
+    TouchUp {
+        /// Which finger.
+        id: u64,
+    },
     /// The view lost the keyboard: every key and button is released. (macOS
     /// sends no key-up for a key released while another window has focus.)
     FocusLost,
@@ -703,6 +728,18 @@ impl Session {
             }
             HostEvent::Cursor(x, y) => {
                 input.set_cursor_position(x, y);
+                Requests::NONE
+            }
+            HostEvent::TouchDown { id, x, y } => {
+                input.touch_down(id, x, y);
+                Requests::NONE
+            }
+            HostEvent::TouchMove { id, x, y } => {
+                input.touch_move(id, x, y);
+                Requests::NONE
+            }
+            HostEvent::TouchUp { id } => {
+                input.touch_up(id);
                 Requests::NONE
             }
             HostEvent::FocusLost => {
@@ -1953,6 +1990,43 @@ mod tests {
         assert_eq!(rig.session.lp.input.cursor_position(), None);
         let _ = rig.event(HostEvent::Cursor(400.0, 300.5));
         assert_eq!(rig.session.lp.input.cursor_position(), Some((400.0, 300.5)));
+    }
+
+    #[test]
+    fn touches_reach_the_input_and_go_with_the_focus() {
+        let mut rig = Rig::new();
+        let _ = rig.event(HostEvent::TouchDown {
+            id: 3,
+            x: 100.0,
+            y: 600.0,
+        });
+        let _ = rig.event(HostEvent::TouchDown {
+            id: 5,
+            x: 700.0,
+            y: 650.0,
+        });
+        let _ = rig.event(HostEvent::TouchMove {
+            id: 3,
+            x: 120.0,
+            y: 610.0,
+        });
+        let touches = |rig: &Rig| {
+            rig.session
+                .lp
+                .input
+                .touches()
+                .iter()
+                .map(|t| (t.id, t.x, t.y))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(touches(&rig), [(3, 120.0, 610.0), (5, 700.0, 650.0)]);
+        assert_eq!(rig.event(HostEvent::TouchUp { id: 3 }), Requests::NONE);
+        assert_eq!(touches(&rig), [(5, 700.0, 650.0)]);
+        let _ = rig.event(HostEvent::FocusLost);
+        assert!(
+            touches(&rig).is_empty(),
+            "focus lost lets go of the fingers"
+        );
     }
 
     #[test]

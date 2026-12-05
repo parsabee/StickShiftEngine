@@ -5,12 +5,13 @@
 //! A minimal, engine-generic input snapshot exposed to games through
 //! [`EngineCtx`](crate::EngineCtx).
 //!
-//! This is kept deliberately small: pressed keys, cursor position, and
-//! pressed mouse buttons — the read-only state a game needs to react to input in
+//! This is kept deliberately small: pressed keys, cursor position,
+//! pressed mouse buttons and the fingers on a touch screen — the read-only
+//! state a game needs to react to input in
 //! [`Game::update`](crate::Game::update), plus just-pressed/just-released
-//! edges. Action mapping, gamepad and touch input are out of scope; this
+//! edges. Action mapping and gamepads are out of scope; this
 //! type is intentionally the smallest thing that lets a
-//! game read the keyboard and mouse without depending on `winit`.
+//! game read the keyboard, mouse and touches without depending on `winit`.
 //!
 //! # Backend independence
 //!
@@ -76,7 +77,23 @@ pub enum MouseButton {
     Middle,
 }
 
-/// A read-only snapshot of keyboard and mouse state for the current frame.
+/// A finger on a touch screen: which one, and where it is.
+///
+/// A host names each finger with an `id` from the moment it touches the view
+/// until it lifts; two fingers down at once have different ids. Where it is,
+/// `x` and `y`, is in window logical pixels (points) from the top-left, as
+/// [`InputState::cursor_position`] is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Touch {
+    /// Which finger it is, until it lifts.
+    pub id: u64,
+    /// How far across the view it is, in points from the left.
+    pub x: f64,
+    /// How far down the view it is, in points from the top.
+    pub y: f64,
+}
+
+/// A read-only snapshot of keyboard, mouse and touch state for the current frame.
 ///
 /// The engine owns one `InputState`, updates it from platform events (windowed
 /// entry) or programmatically (headless driver), and hands the game a shared
@@ -102,6 +119,10 @@ pub enum MouseButton {
 /// - [`cursor_position`](Self::cursor_position) is in window logical pixels
 ///   (points), origin top-left. It is `None` until the first cursor movement is
 ///   seen (e.g. in the pure-headless driver, where no cursor exists).
+/// - [`touches`](Self::touches) are the fingers on the view now, each from the
+///   touch that put it down until it lifts (level state, like a key), in the
+///   order they touched. A host that turns a touch into the mouse as well (the
+///   browser host does, for the first finger) reports it both ways.
 ///
 /// # Example
 ///
@@ -124,6 +145,8 @@ pub struct InputState {
     released_since_step: HashSet<Key>,
     pressed_buttons: HashSet<MouseButton>,
     cursor_position: Option<(f64, f64)>,
+    /// The fingers on the view, in the order they touched.
+    touches: Vec<Touch>,
 }
 
 impl InputState {
@@ -169,6 +192,13 @@ impl InputState {
         self.cursor_position
     }
 
+    /// The fingers on the view now, in the order they touched it: none on a
+    /// screen with no touch, or with no finger on it.
+    #[must_use]
+    pub fn touches(&self) -> &[Touch] {
+        &self.touches
+    }
+
     /// Record that `key` was pressed. Idempotent while held (an auto-repeat press
     /// is not a new edge).
     ///
@@ -188,7 +218,7 @@ impl InputState {
         }
     }
 
-    /// Release every held key and mouse button, as if each had been let go.
+    /// Release every held key, mouse button and touch, as if each had been let go.
     ///
     /// The windowed entry calls this when the window loses focus: a key released
     /// while another window has focus sends no key-up, so it would otherwise stay
@@ -197,6 +227,7 @@ impl InputState {
     pub fn release_all(&mut self) {
         self.released_since_step.extend(self.pressed_keys.drain());
         self.pressed_buttons.clear();
+        self.touches.clear();
     }
 
     /// Record that mouse `button` was pressed. Called by the engine.
@@ -213,6 +244,29 @@ impl InputState {
     /// by the engine.
     pub fn set_cursor_position(&mut self, x: f64, y: f64) {
         self.cursor_position = Some((x, y));
+    }
+
+    /// Record that finger `id` touched the view at `(x, y)` (points, top-left
+    /// origin). A finger already down just moves there. Called by the engine.
+    pub fn touch_down(&mut self, id: u64, x: f64, y: f64) {
+        match self.touches.iter_mut().find(|touch| touch.id == id) {
+            Some(touch) => (touch.x, touch.y) = (x, y),
+            None => self.touches.push(Touch { id, x, y }),
+        }
+    }
+
+    /// Record that finger `id` moved to `(x, y)`. A finger not down is passed
+    /// over. Called by the engine.
+    pub fn touch_move(&mut self, id: u64, x: f64, y: f64) {
+        if let Some(touch) = self.touches.iter_mut().find(|touch| touch.id == id) {
+            (touch.x, touch.y) = (x, y);
+        }
+    }
+
+    /// Record that finger `id` lifted (or the platform cancelled it).
+    /// Idempotent when it is not down. Called by the engine.
+    pub fn touch_up(&mut self, id: u64) {
+        self.touches.retain(|touch| touch.id != id);
     }
 
     /// Clear this step's press and release edges. The driver calls this after
@@ -311,16 +365,77 @@ mod tests {
     }
 
     #[test]
+    fn each_finger_is_its_own_touch_from_down_to_up() {
+        let mut input = InputState::new();
+        assert!(input.touches().is_empty(), "no finger on the screen");
+        input.touch_down(7, 10.0, 20.0);
+        input.touch_down(9, 300.0, 400.0);
+        assert_eq!(
+            input.touches(),
+            [
+                Touch {
+                    id: 7,
+                    x: 10.0,
+                    y: 20.0
+                },
+                Touch {
+                    id: 9,
+                    x: 300.0,
+                    y: 400.0
+                }
+            ],
+            "in the order they touched"
+        );
+        // Each moves alone; a finger not down is no matter.
+        input.touch_move(9, 310.0, 390.0);
+        input.touch_move(4, 1.0, 1.0);
+        assert_eq!(
+            input.touches()[1],
+            Touch {
+                id: 9,
+                x: 310.0,
+                y: 390.0
+            }
+        );
+        assert_eq!(input.touches().len(), 2);
+        // A second down for a finger already down moves it.
+        input.touch_down(7, 15.0, 25.0);
+        assert_eq!(
+            input.touches()[0],
+            Touch {
+                id: 7,
+                x: 15.0,
+                y: 25.0
+            }
+        );
+        assert_eq!(input.touches().len(), 2);
+        // The first lifts; the second stays down, through the step's end.
+        input.touch_up(7);
+        input.touch_up(7);
+        input.advance_frame();
+        assert_eq!(
+            input.touches(),
+            [Touch {
+                id: 9,
+                x: 310.0,
+                y: 390.0
+            }]
+        );
+    }
+
+    #[test]
     fn release_all_lets_go_of_everything_so_the_next_press_is_an_edge() {
         let mut input = InputState::new();
         input.press_key(Key::Left);
         input.press_mouse(MouseButton::Left);
+        input.touch_down(1, 5.0, 5.0);
         input.advance_frame();
 
         // Focus lost while held: no key-up will come.
         input.release_all();
         assert!(!input.is_key_down(Key::Left));
         assert!(!input.is_mouse_down(MouseButton::Left));
+        assert!(input.touches().is_empty(), "nor any finger");
         assert!(input.is_key_just_released(Key::Left));
         input.advance_frame();
 
