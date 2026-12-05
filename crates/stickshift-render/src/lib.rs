@@ -103,14 +103,12 @@
 #![deny(missing_docs)]
 
 pub mod backend;
-pub mod deindex;
 pub mod error;
 pub mod frame_sync;
-pub mod lights;
-pub mod particles;
-pub mod registry;
-pub mod shadow;
-pub mod vertex;
+
+// The CPU side, shared with every backend (`stickshift-render-shared`), under the
+// paths it had when it lived here.
+pub use stickshift_render_shared::{deindex, lights, particles, registry, shadow, vertex};
 
 pub use backend::{FrameSkip, MetalRenderer, Readback};
 pub use error::{RenderError, MAX_TEXTURE_DIMENSION};

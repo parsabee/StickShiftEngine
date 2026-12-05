@@ -61,6 +61,11 @@ jobs:
       - name: Render seam has no metal dependency
         run: "! cargo tree -p stickshift-render-api -e normal | grep -qi metal"
 
+      # The renderers' shared CPU side sits below the seam but must stay free of any
+      # GPU API, so every backend (and a wasm32 build) can use it.
+      - name: The renderers' shared CPU side has no metal dependency
+        run: "! cargo tree -p stickshift-render-shared -e normal | grep -qi metal"
+
       # stickshift-core without its default `windowed` feature is what a host that owns its own
       # view (an iOS app, say) links: it must build for macOS and iOS with no winit and no AppKit.
       - name: Core builds without a platform (macOS and iOS)

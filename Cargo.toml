@@ -8,6 +8,7 @@ members = [
     "crates/stickshift-camera",
     "crates/stickshift-scene",
     "crates/stickshift-render-api",
+    "crates/stickshift-render-shared",
     "crates/stickshift-render",
     "crates/stickshift-assets",
     "crates/stickshift-audio",
@@ -48,6 +49,7 @@ stickshift-physics = { path = "crates/stickshift-physics" }
 stickshift-camera = { path = "crates/stickshift-camera" }
 stickshift-scene = { path = "crates/stickshift-scene" }
 stickshift-render-api = { path = "crates/stickshift-render-api" }
+stickshift-render-shared = { path = "crates/stickshift-render-shared" }
 stickshift-render = { path = "crates/stickshift-render" }
 stickshift-assets = { path = "crates/stickshift-assets" }
 stickshift-audio = { path = "crates/stickshift-audio" }
