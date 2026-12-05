@@ -82,7 +82,7 @@
 //! ```
 
 use std::ops::{BitOr, BitOrAssign};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::context::Renderer;
 use crate::diagnostics::{
@@ -95,6 +95,7 @@ use crate::input::{Key, MouseButton};
 use crate::platform;
 use crate::record::{Recorder, Recording, VideoError, VideoSummary};
 use crate::settings_menu::{MenuCommand, MenuState};
+use crate::time::Instant;
 use crate::timestep::FIXED_DT_DURATION;
 
 /// The size and pixel density of the view a game is drawn into.

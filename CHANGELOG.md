@@ -9,6 +9,22 @@ API**.
 
 ## [Unreleased]
 
+### Added
+
+- **The engine runs as WebAssembly, short of rendering.** Every crate but the Metal renderer builds
+  for `wasm32-unknown-unknown`, and the loop runs there. On wasm32 the engine reads the browser's
+  clock (`performance.now()`, through `web-time`), where `std::time::Instant::now` panics, and
+  `Audio::with_output_device` runs silent in a page without WebAudio instead of panicking. CI
+  builds and lints those crates for wasm32 and runs `stickshift-core/tests/wasm.rs` as WebAssembly.
+  A browser backend for the render seam is next.
+- `Audio::load_bytes` loads a sound from its file's bytes, for a host with no filesystem (a browser
+  fetches its sounds) or one that embeds them. It shares `Audio::load`'s cache, keyed by name.
+
+### Fixed
+
+- The windowed runner builds on targets other than macOS: the stand-in for the Graphics menu there
+  had fallen out of step with the menu's `sync`.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

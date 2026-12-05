@@ -55,13 +55,14 @@ use std::fmt::{Display, Write as _};
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use stickshift_math::glam::{DVec3, Vec3};
 use stickshift_render_api::FrameStats;
 
 use crate::context::Renderer;
 use crate::record::{Recorder, Recording, VideoSummary};
+use crate::time::SystemTime;
 
 /// A frame longer than this is a hitch: logged as an event, and counted.
 pub const HITCH: Duration = Duration::from_millis(50);

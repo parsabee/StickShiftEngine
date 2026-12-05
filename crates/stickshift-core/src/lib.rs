@@ -110,6 +110,16 @@ pub mod session;
 pub mod settings_menu;
 pub mod timestep;
 
+/// The clock types: `std::time`'s, except on wasm32, where `Instant::now` and
+/// `SystemTime::now` panic and `web-time`'s, which read the browser's clock, take
+/// their place.
+mod time {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) use std::time::{Instant, SystemTime};
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) use web_time::{Instant, SystemTime};
+}
+
 #[cfg(feature = "windowed")]
 pub use app::{run, run_with_backend, run_with_config, BackendFactory, RunConfig};
 pub use context::{EngineCtx, Renderer};
