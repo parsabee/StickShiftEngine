@@ -31,7 +31,7 @@ pub struct WebConfig {
     /// Whether the game is heard. Default `true`.
     ///
     /// A page may start sound only in answer to the player, so the audio
-    /// device opens at the first key or click on the canvas
+    /// device opens at the first key, click or tap on the canvas
     /// ([`Audio::with_deferred_device`]). A loop or layer the game started
     /// before then starts with it. `false` keeps the game silent.
     pub audio: bool,
@@ -151,6 +151,11 @@ pub async fn start<G: Game + 'static>(
     host.listen(target, "pointerdown", Host::pointer_down);
     host.listen(target, "pointerup", Host::pointer_up);
     host.listen(target, "pointermove", Host::pointer_move);
+    // A tap lets the page start sound only as the finger lifts: a touch's
+    // `pointerdown` is no user activation, its `pointerup`, `touchend` and the
+    // `click` after them are.
+    host.listen(target, "touchend", Host::gesture);
+    host.listen(target, "click", Host::gesture);
     host.listen(target, "contextmenu", Host::context_menu);
     host.listen(target, "blur", Host::blur);
     host.listen(
@@ -420,10 +425,18 @@ impl<G: Game + 'static> Host<G> {
         let Some(event) = event.dyn_ref::<PointerEvent>() else {
             return;
         };
+        // A tap's lift may start sound where its touch could not.
+        self.open_audio();
         self.send(cursor(event));
         if let Some(button) = button_from_index(event.button()) {
             self.send(HostEvent::MouseUp(button));
         }
+    }
+
+    /// A `touchend` or a `click`: nothing for the game, but it may let the
+    /// page start sound.
+    fn gesture(&self, _event: Event) {
+        self.open_audio();
     }
 
     fn pointer_move(&self, event: Event) {
@@ -500,7 +513,7 @@ fn cursor(event: &PointerEvent) -> HostEvent {
 }
 
 /// Whether the page may start sound now: `navigator.userActivation.isActive`,
-/// true while it handles a real key press or click. Not every key counts
+/// true while it handles a real key press, click or tap's lift. Not every key counts
 /// (Escape does not), and a script's synthetic event never does, so this is
 /// asked rather than assumed. A browser without the API is trusted.
 fn user_activation_is_active(window: &Window) -> bool {

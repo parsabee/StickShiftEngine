@@ -17,7 +17,7 @@
 //! - **Input**: the canvas takes the keyboard when clicked, and keys are mapped
 //!   by position ([`key_from_code`]). The pointer is the mouse
 //!   ([`button_from_index`]).
-//! - **Sound** starts at the player's first key or click, the earliest a page
+//! - **Sound** starts at the player's first key, click or tap, the earliest a page
 //!   may start it; what the game asked for before then starts with it.
 //! - **Graphics settings** persist in `localStorage`, under the keys every
 //!   host uses.

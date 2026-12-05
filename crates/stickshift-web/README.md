@@ -16,7 +16,7 @@ Run a Stick Shift Engine game in a web page: a `<canvas>`, WebGPU and the browse
   the page.
 - **The pointer:** it is the mouse. The right button opens no context menu.
 - **Focus:** a blur or a hidden tab releases held input. A hidden tab also restarts the clock.
-- **Sound:** the device opens at the player's first real key or click (`navigator.userActivation`),
+- **Sound:** the device opens at the player's first real key, click or tap (`navigator.userActivation`),
   the earliest a page may start sound. Loops the game started before then begin with it.
 - **Graphics settings:** saved in `localStorage`, under the keys every host uses.
 - **Exiting:** `EngineCtx::request_exit` stops the loop. `Running::stop` does too, and frees the game.

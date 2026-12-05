@@ -540,9 +540,16 @@ async fn sound_waits_for_a_real_gesture() {
     // A script's events are not the player's: the page may not start sound on
     // them, so the device stays closed.
     canvas.dispatch_event(&key("keydown", "Space")).unwrap();
-    canvas
-        .dispatch_event(&pointer("pointerdown", &canvas, 5, 5))
-        .unwrap();
+    for kind in ["pointerdown", "pointerup"] {
+        canvas
+            .dispatch_event(&pointer(kind, &canvas, 5, 5))
+            .unwrap();
+    }
+    // Nor a tap's lift, which a real one may start sound on.
+    for kind in ["touchend", "click"] {
+        let event = web_sys::Event::new(kind).unwrap();
+        canvas.dispatch_event(&event).unwrap();
+    }
     frames(3).await;
     assert!(seen.deferred.get(), "synthetic events open no device");
     running.stop();
