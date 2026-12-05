@@ -17,14 +17,16 @@ It draws what the Metal backend (`stickshift-render`) draws:
 - clustered point and spot lights;
 - textured and vertex-coloured meshes, with mip chains built on upload;
 - the 2D overlay, including SDF text;
+- particles, spawned, moved and drawn on the GPU by two compute kernels and an instanced draw:
+  additive and alpha, camera-facing, streaked or lying flat, bouncing off a floor (a browser
+  whose WebGPU rejects their pipelines draws without them, and `particle_error` says why);
 - all of it at 4× MSAA.
 
 The frame's CPU decisions come from `stickshift-render-shared`, the same code the Metal backend
 uses. The shaders in `shaders/` are a function-by-function port of
 `stickshift-render/shaders/rasterization.metal`, so a change to the look changes both.
 
-Not yet: drawing particles (they are scheduled, so handles and timing behave as the seam says),
-`capture_frame`, and GPU frame times.
+Not yet: `capture_frame`, and GPU frame times.
 
 ## Use
 
@@ -52,9 +54,9 @@ cargo test -p stickshift-render-web
 
 - `tests/offscreen.rs`: the seam's contract (what is drawn, ignored, counted; growing past the
   starting buffers; settings; particles), on any GPU wgpu finds.
-- `tests/parity.rs` (macOS): nine scenes rendered through both this backend and the Metal one,
-  compared pixel by pixel. Set `STICKSHIFT_PARITY_DUMP=<dir>` to write both frames and their
-  difference as PNGs.
+- `tests/parity.rs` (macOS): ten scenes (the last thirty frames of sparks, smoke and marks)
+  rendered through both this backend and the Metal one, compared pixel by pixel. Set
+  `STICKSHIFT_PARITY_DUMP=<dir>` to write both frames and their difference as PNGs.
 
 Without a GPU the tests skip; `STICKSHIFT_REQUIRE_GPU=1` (set in CI) makes that a failure.
 

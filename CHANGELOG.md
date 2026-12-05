@@ -30,10 +30,11 @@ API**.
   frame's CPU side comes from `stickshift-render-shared`, so it draws the same frame: the gradient
   sky with its sun, rainbow and lightning, lighting with clear coat and emission, height fog, the
   sun's shadow map, clustered point and spot lights, textures (with mips built on upload), the 2D
-  overlay and SDF text, all at 4× MSAA. Its parity tests render nine scenes through both backends on
-  a Mac and compare them pixel by pixel (they currently match exactly). Not yet: drawing particles
-  (they are scheduled), `capture_frame`, and GPU frame times. `stickshift-web` (below) hosts it in
-  a page.
+  overlay and SDF text, and the particles (the same two compute kernels and instanced draw, in
+  WGSL, built apart so a browser that rejects them still draws the rest: `particle_error` says
+  why, and `stickshift-web` logs it), all at 4× MSAA. Its parity tests render ten scenes through both backends on a Mac and
+  compare them pixel by pixel (they currently match exactly). Not yet: `capture_frame`, and GPU
+  frame times. `stickshift-web` (below) hosts it in a page.
 - **A browser host, `stickshift-web`.** `start(canvas, game, WebConfig)` runs a game in a page's
   `<canvas>`: it renders through `stickshift-render-web` and drives the platform-free `Session`
   once per `requestAnimationFrame` on the page's clock. It handles:

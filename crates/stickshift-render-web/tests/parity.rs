@@ -71,7 +71,7 @@ fn difference(a: &[u8], b: &[u8]) -> Difference {
 }
 
 /// Write the two frames and their difference (×8) to `$STICKSHIFT_PARITY_DUMP`.
-fn dump(scene: Scene, metal: &[u8], web: &[u8]) {
+fn dump(name: &str, metal: &[u8], web: &[u8]) {
     let Some(dir) = std::env::var_os("STICKSHIFT_PARITY_DUMP") else {
         return;
     };
@@ -90,14 +90,28 @@ fn dump(scene: Scene, metal: &[u8], web: &[u8]) {
             [c(2), c(1), c(0), 255]
         })
         .collect();
-    for (name, pixels) in [("metal", rgba(metal)), ("web", rgba(web)), ("diff", diff)] {
-        let path = dir.join(format!("{scene:?}-{name}.png"));
+    for (which, pixels) in [("metal", rgba(metal)), ("web", rgba(web)), ("diff", diff)] {
+        let path = dir.join(format!("{name}-{which}.png"));
         image::save_buffer(&path, &pixels, WIDTH, HEIGHT, image::ColorType::Rgba8)
             .expect("writing a PNG");
     }
 }
 
 fn check(scene: Scene) {
+    compare(
+        &format!("{scene:?}"),
+        |r| scene.render(r),
+        |r| scene.render(r),
+    );
+}
+
+/// Render through both backends, `metal` and `web` drawing the same frames,
+/// and hold the last of each to [`TOLERANCE`].
+fn compare(
+    name: &str,
+    metal_frames: impl FnOnce(&mut MetalRenderer),
+    web_frames: impl FnOnce(&mut stickshift_render_web::WebGpuRenderer),
+) {
     let Some(mut web) = common::offscreen() else {
         return;
     };
@@ -105,11 +119,11 @@ fn check(scene: Scene) {
         common::no_gpu("no Metal device");
         return;
     };
-    scene.render(&mut metal);
-    scene.render(&mut web);
+    metal_frames(&mut metal);
+    web_frames(&mut web);
     let metal = metal.read_pixels().expect("an offscreen Metal frame");
     let web = web.read_pixels().expect("an offscreen WebGPU frame");
-    dump(scene, &metal, &web);
+    dump(name, &metal, &web);
 
     let distinct = web
         .chunks_exact(4)
@@ -117,13 +131,13 @@ fn check(scene: Scene) {
         .len();
     assert!(
         distinct > 8,
-        "{scene:?}: the WebGPU frame is nearly blank ({distinct} colours)"
+        "{name}: the WebGPU frame is nearly blank ({distinct} colours)"
     );
     let d = difference(&metal, &web);
-    eprintln!("{scene:?}: {d:?}");
+    eprintln!("{name}: {d:?}");
     assert!(
         d.mean <= TOLERANCE.mean && d.over_4 <= TOLERANCE.over_4 && d.max <= TOLERANCE.max,
-        "{scene:?}: the WebGPU frame differs from the Metal one by {d:?} (allowed: mean {}, \
+        "{name}: the WebGPU frame differs from the Metal one by {d:?} (allowed: mean {}, \
          share over 4 {}, max {}); set STICKSHIFT_PARITY_DUMP=<dir> to see both",
         TOLERANCE.mean,
         TOLERANCE.over_4,
@@ -174,4 +188,13 @@ fn the_rainbow_and_lightning_match_metal() {
 #[test]
 fn fog_matches_metal() {
     check(Scene::Fog);
+}
+
+#[test]
+fn particles_match_metal() {
+    compare(
+        "Particles",
+        |r| common::particles(r, 30),
+        |r| common::particles(r, 30),
+    );
 }

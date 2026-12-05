@@ -10,6 +10,9 @@
 //! assertions below catch a padding byte creeping in.
 
 use stickshift_render_shared::lights::{ClusterInfo, GpuLight};
+use stickshift_render_shared::particles::{
+    EmitterUniforms, ParticleStep, ParticleView, SpawnBatch,
+};
 use stickshift_render_shared::vertex::{LightUniforms, MaterialUniforms, SkyUniforms, Uniforms};
 
 /// A type whose every byte is initialised data: `#[repr(C)]` (or a primitive),
@@ -61,6 +64,10 @@ unsafe impl Pod for ClusterInfo {}
 unsafe impl Pod for GpuLight {}
 unsafe impl Pod for DrawUniforms {}
 unsafe impl Pod for OverlayVertex {}
+unsafe impl Pod for EmitterUniforms {}
+unsafe impl Pod for SpawnBatch {}
+unsafe impl Pod for ParticleStep {}
+unsafe impl Pod for ParticleView {}
 unsafe impl Pod for [u32; 2] {}
 unsafe impl Pod for u16 {}
 
@@ -72,6 +79,10 @@ const _: () = assert!(size_of::<Uniforms>() == 3 * 64 + 16);
 const _: () = assert!(size_of::<MaterialUniforms>() == 16);
 const _: () = assert!(size_of::<DrawUniforms>() == 224);
 const _: () = assert!(size_of::<OverlayVertex>() == 9 * 4);
+const _: () = assert!(size_of::<EmitterUniforms>() == 8 * 16);
+const _: () = assert!(size_of::<SpawnBatch>() == 5 * 16);
+const _: () = assert!(size_of::<ParticleStep>() == 3 * 16);
+const _: () = assert!(size_of::<ParticleView>() == 64 + 2 * 16);
 
 #[cfg(test)]
 mod tests {

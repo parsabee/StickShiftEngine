@@ -21,13 +21,16 @@
 //! `rasterization.metal`: the same gradient sky with its sun, rainbow and
 //! lightning; the same lighting, clear coat, height fog and tonemap; the same
 //! shadow map with receiver-plane-biased PCF; the same clustered point and spot
-//! lights; 4× MSAA. A frame renders as the Metal one does, to within rounding
+//! lights; the GPU particles (two compute kernels, then an instanced draw per
+//! blend); 4× MSAA. A frame renders as the Metal one does, to within rounding
 //! (the tests hold the two to a pixel tolerance).
+//!
+//! The particle pipelines are built apart, in an error scope: a browser whose
+//! WebGPU rejects them draws every frame without particles, and
+//! [`WebGpuRenderer::particle_error`] says why.
 //!
 //! # Not yet
 //!
-//! - **Particles** are scheduled (handles, emission and timing behave as the
-//!   seam says) but not drawn.
 //! - **Frame capture** for recording is not offered: `capture_frame` returns
 //!   `false`.
 //! - **GPU frame times** are not measured: `last_gpu_frame_time` is `None`.
@@ -52,6 +55,7 @@
 
 mod error;
 mod mips;
+mod particles;
 mod pipelines;
 mod pod;
 mod renderer;

@@ -153,13 +153,6 @@ impl Pipelines {
         let overlay_pipeline_layout = layout("overlay", &[&overlay_layout, &texture_layout]);
 
         // The scene pass: 4x MSAA colour and depth.
-        let scene_depth = |write: bool, compare: wgpu::CompareFunction| wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(write),
-            depth_compare: Some(compare),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        };
         let msaa = wgpu::MultisampleState {
             count: MSAA_SAMPLES,
             mask: !0,
@@ -402,8 +395,19 @@ impl Pipelines {
     }
 }
 
+/// The scene pass's depth state: `write` or not, tested by `compare`.
+pub(crate) fn scene_depth(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(compare),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    }
+}
+
 /// A uniform-buffer entry of `size` bytes.
-fn uniform_entry(
+pub(crate) fn uniform_entry(
     binding: u32,
     visibility: wgpu::ShaderStages,
     size: u64,
@@ -428,6 +432,24 @@ fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// A storage-buffer entry for `visibility`, read-only or read-write.
+pub(crate) fn buffer_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    read_only: bool,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
             has_dynamic_offset: false,
             min_binding_size: None,
         },
