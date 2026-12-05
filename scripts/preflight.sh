@@ -7,8 +7,9 @@
 #   ./scripts/preflight.sh --metallib    ALSO require the precompiled .metallib toolchain
 #
 # Three tiers:
-#   * Required  — build + run the engine on macOS. The engine is built on a Mac, for
-#                 macOS (Metal) and for the browser (WebAssembly and WebGPU).
+#   * Required  — build + run the engine on macOS. The engine builds on a Mac; the
+#                 currently supported platforms are macOS (Metal) and the browser
+#                 (WebAssembly and WebGPU).
 #   * .metallib — full Xcode (metal/metallib shader compiler). Only a warning by
 #                 default; a hard requirement with --metallib (needed for release
 #                 builds with precompiled shaders).
@@ -36,7 +37,7 @@ echo "Platform:"
 if [ "$(uname -s)" = "Darwin" ]; then
   ok "macOS" "$(sw_vers -productVersion 2>/dev/null)"
 else
-  miss "macOS" "Stick Shift Engine builds on macOS (raw Metal; the browser build is made there too)"
+  miss "macOS" "Stick Shift Engine builds on macOS (raw Metal), the browser build included"
 fi
 
 echo

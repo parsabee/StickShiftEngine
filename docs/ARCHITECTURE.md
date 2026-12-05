@@ -7,15 +7,14 @@ Status: authoritative. Decisions here are intentional constraints, not defaults.
 
 ## 1. Targets and the rendering choice
 
-Stick Shift Engine targets **macOS and the browser** (WebAssembly). On a Mac, Metal is the
-native GPU API, so the engine uses **raw Metal** (`metal` crate) directly, which gives direct
-access to TBDR features (memoryless attachments, tile memory) that portable abstractions expose
-late or not at all. In a browser it renders through WebGPU: `stickshift-render-web` is a second
-backend, on wgpu, with the Metal shaders ported to WGSL (§2).
+Stick Shift Engine currently supports **macOS** and **the browser** (WebAssembly). On a Mac,
+Metal is the native GPU API, so the engine uses **raw Metal** (`metal` crate) directly, which gives
+direct access to TBDR features (memoryless attachments, tile memory) that portable abstractions
+expose late or not at all. In a browser it renders through WebGPU: `stickshift-render-web` is a
+second backend, on wgpu, with the Metal shaders ported to WGSL (§2).
 
-Native Windows, Linux and Android are not targets. The `stickshift-render-api` trait seam (below)
-is the single insertion point for a backend, so neither backend touches ECS, physics, scene, or
-game code.
+The `stickshift-render-api` trait seam (below) is the single insertion point for a backend, so
+neither backend touches ECS, physics, scene, or game code.
 
 ## 2. The render seam (blast-radius firewall)
 
@@ -305,8 +304,8 @@ monotonic clock, variable steps) share **one** loop implementation
 through this crate and its single engine-side consumer, `stickshift-core`. Nothing below the render seam,
 and no other engine crate, gains an audio dependency. `kira`'s feature set is trimmed the same way
 `gltf`/`image` are (`default-features = false`, only `cpal`, `cpal-realtime`, `wav`, `pcm` — the
-demo's assets are 16-bit PCM WAV and the engine runs on macOS and in the browser, never on Linux,
-so mp3/ogg/vorbis/flac/aac and `cpal-realtime-dbus` are dead weight).
+demo's assets are 16-bit PCM WAV and Linux is not a supported platform, so mp3/ogg/vorbis/flac/aac
+and `cpal-realtime-dbus` are dead weight).
 
 Sounds are decoded **once, at load**, keyed by path (the "upload once, reference by handle" discipline again), so no
 play call touches the filesystem and nothing on the per-frame path allocates. Playback is driven by

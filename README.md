@@ -5,7 +5,7 @@
   <img src="docs/images/logo.svg" alt="Stick Shift Engine: a rust-red shift knob engraved with a five-speed gear pattern" width="340">
 </picture>
 
-**A Rust game engine for macOS and the web, rendering with raw Metal and WebGPU.**
+**A Rust game engine, rendering with raw Metal and WebGPU.**
 
 [![CI](https://github.com/parsabee/StickShiftEngine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/parsabee/StickShiftEngine/actions/workflows/ci.yml)
 [![Docs](https://github.com/parsabee/StickShiftEngine/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/parsabee/StickShiftEngine/actions/workflows/docs.yml)
@@ -31,10 +31,10 @@
 
 ---
 
-Stick Shift Engine is a Cargo workspace of focused `stickshift-*` crates for building games that run
-on **macOS and in the browser** (WebAssembly). On a Mac it renders with raw Metal; in a page it
-renders with WebGPU. Both backends sit behind one backend-agnostic render seam, so engine and game
-code never touch either GPU API.
+Stick Shift Engine is a Cargo workspace of focused `stickshift-*` crates for building games. It
+currently supports **macOS**, rendering with raw Metal, and **the browser** (WebAssembly), rendering
+with WebGPU. Both backends sit behind one backend-agnostic render seam, so engine and game code
+never touch either GPU API.
 
 The engine is **rasterization-only**. A game is a Rust crate that implements `Game`; the engine runs
 its loop, world, streaming, physics, audio and rendering.
@@ -43,8 +43,8 @@ its loop, world, streaming, physics, audio and rendering.
 > Stick Shift Engine is pre-1.0. The current release is
 > [`v0.4.0`](https://github.com/parsabee/StickShiftEngine/releases/tag/v0.4.0). A game uses the engine from source, as Cargo git dependencies pinned to a release tag (see
 > [Using the engine in a game](#using-the-engine-in-a-game)). The public API may change between
-> releases (see [CHANGELOG.md](CHANGELOG.md)). It runs on macOS (Metal) and in the browser
-> (WebAssembly and WebGPU).
+> releases (see [CHANGELOG.md](CHANGELOG.md)). The currently supported platforms are macOS
+> (Metal) and the browser (WebAssembly and WebGPU).
 
 ## Table of contents
 
@@ -110,7 +110,7 @@ its loop, world, streaming, physics, audio and rendering.
 
 ### Prerequisites
 
-The engine is built on a Mac, for macOS and for the browser. Check your toolchain before building:
+The engine builds on a Mac. Check your toolchain before building:
 
 ```sh
 ./scripts/preflight.sh               # deps needed to build the engine

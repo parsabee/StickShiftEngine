@@ -70,9 +70,9 @@ API**.
   uses a GPU API, so a second backend shares it rather than repeating it. `stickshift-render`
   re-exports each module under its old path, so `stickshift_render::lights` and the rest still
   resolve, and the Metal backend renders exactly as before (its pixel hashes are unchanged).
-- **The engine targets macOS and the browser.** The docs say so in place of "Apple-only" and the
-  planned iOS release, and the roadmap (`docs/ROADMAP.md`) is gone: there are no planned releases.
-  Release history stays here.
+- **The docs name macOS and the browser as the currently supported platforms**, in place of
+  "Apple-only" and the planned iOS release, and the roadmap (`docs/ROADMAP.md`) is gone: there are
+  no planned releases. Release history stays here.
 - `scripts/preflight.sh --ios` is now `--metallib`: it requires full Xcode for precompiled shaders,
   and no longer checks for the iOS Rust targets. Preflight also reports the browser toolchain (the
   `wasm32-unknown-unknown` target and `wasm-bindgen`), as a warning only. The commented-out iOS

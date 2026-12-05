@@ -91,8 +91,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 #
 # `default-features` is off and only four features are enabled. Kira's defaults
 # also pull mp3, ogg, vorbis, flac, aac and `cpal-realtime-dbus`; a game's sounds
-# are typically 16-bit PCM WAV and this engine runs on macOS and in the browser, never
-# on Linux, so every one of those is dead weight (dbus doubly so). Same trimming discipline as `gltf`/`image`.
+# are typically 16-bit PCM WAV and Linux is not a supported platform, so every one of
+# those is dead weight (dbus doubly so). Same trimming discipline as `gltf`/`image`.
 # `wav` is the container reader and `pcm` the codec — WAV needs both.
 kira = { version = "0.12", default-features = false, features = [
     "cpal",
