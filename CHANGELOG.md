@@ -16,7 +16,16 @@ API**.
   clock (`performance.now()`, through `web-time`), where `std::time::Instant::now` panics, and
   `Audio::with_output_device` runs silent in a page without WebAudio instead of panicking. CI
   builds and lints those crates for wasm32 and runs `stickshift-core/tests/wasm.rs` as WebAssembly.
-  A browser backend for the render seam is next.
+  `stickshift-render-web` (below) renders it there.
+- **A WebGPU backend for the render seam, `stickshift-render-web`.** `WebGpuRenderer` implements
+  `RenderDevice`, `FrameRecorder` and `ParticleSystem` over `wgpu` (30): the browser's WebGPU when
+  built for wasm32, wgpu's Metal backend natively. The Metal shaders are ported to WGSL, and the
+  frame's CPU side comes from `stickshift-render-shared`, so it draws the same frame: the gradient
+  sky with its sun, rainbow and lightning, lighting with clear coat and emission, height fog, the
+  sun's shadow map, clustered point and spot lights, textures (with mips built on upload), the 2D
+  overlay and SDF text, all at 4× MSAA. Its parity tests render nine scenes through both backends on
+  a Mac and compare them pixel by pixel (they currently match exactly). Not yet: drawing particles
+  (they are scheduled), `capture_frame`, and GPU frame times. A page to host it is next.
 - `Audio::load_bytes` loads a sound from its file's bytes, for a host with no filesystem (a browser
   fetches its sounds) or one that embeds them. It shares `Audio::load`'s cache, keyed by name.
 

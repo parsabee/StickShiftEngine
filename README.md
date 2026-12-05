@@ -62,6 +62,9 @@ its loop, world, streaming, physics, audio and rendering. See the [roadmap](docs
 - **Raw Metal behind a render seam.** `stickshift-render-api` defines the render contract
   (`RenderDevice` / `FrameRecorder` traits and opaque handles). `stickshift-render` is the only crate
   that depends on `metal`, and CI fails if the seam crate ever gains a `metal` dependency.
+- **A WebGPU backend for the browser.** `stickshift-render-web` implements the same seam over
+  [`wgpu`](https://wgpu.rs), with the Metal shaders ported to WGSL, so a game can render in a web
+  page. Its tests render the same scenes through both backends and compare the frames.
 - **ECS** built on [`hecs`](https://crates.io/crates/hecs), with a shared vocabulary of engine
   components.
 - **Physics** via [`rapier3d`](https://rapier.rs), stepped in lockstep with the simulation.
@@ -221,6 +224,7 @@ The workspace is the engine's `crates/stickshift-*`. The layout follows [docs/AR
 | [`stickshift-render-api`](crates/stickshift-render-api) | Backend-agnostic render seam: `RenderDevice` / `FrameRecorder` traits, opaque handles, descriptors, sun/sky and 2D overlay types, and a `NullRenderer` test double. Never depends on `metal` |
 | [`stickshift-render-shared`](crates/stickshift-render-shared) | The CPU side every render backend shares: light binning, shadow fitting, particle scheduling, uniform layouts, mesh de-indexing and handle registries. No GPU API |
 | [`stickshift-render`](crates/stickshift-render) | Raw-Metal implementation of the seam: rasterization pipeline, look stack, shadow maps, clustered point and spot lights, GPU particles, offscreen rendering and pixel read-back |
+| [`stickshift-render-web`](crates/stickshift-render-web) | WebGPU implementation of the seam over `wgpu`, for a browser canvas: the Metal backend's look, shadows and lights in WGSL. Particles are scheduled but not drawn yet |
 | [`stickshift-assets`](crates/stickshift-assets) | Static glTF import and asset cache (metal-free) |
 | [`stickshift-audio`](crates/stickshift-audio) | Audio over `kira`: load-once sounds, one-shot playback, looping music, master volume |
 | [`stickshift-video`](crates/stickshift-video) | Movie writing: BGRA8 frames, each stamped with its time, to an H.264 `.mp4` through AVFoundation |
@@ -252,7 +256,8 @@ RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_l
 - **Document everything public.** Engine crates compile under `#![deny(missing_docs)]`.
 - **Test as you go.** New or migrated code ships with unit tests, and renderer changes keep the
   pixel-hash tests passing.
-- **Respect the render seam.** Nothing above `stickshift-render` may depend on `metal`.
+- **Respect the render seam.** Nothing above the backends (`stickshift-render`,
+  `stickshift-render-web`) may depend on `metal` or `wgpu`.
 - **Commit style:** a short subject line followed by an itemised list of the actual changes.
 
 ## License

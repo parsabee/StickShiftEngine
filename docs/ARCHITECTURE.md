@@ -12,10 +12,11 @@ API, so the engine uses **raw Metal** (`metal` crate) directly — this is *one*
 code path across both targets, not two, and it gives direct access to TBDR features
 (memoryless attachments, tile memory) that portable abstractions expose late or not at all.
 
-We deliberately give up portability to Windows/Linux/Android/Web. For an App Store product
-this is the correct trade. If portability is ever required, the `stickshift-render-api` trait
-seam (below) is the single insertion point for an additional backend (e.g. wgpu) without
-touching ECS, physics, scene, or game code.
+We deliberately give up portability to Windows/Linux/Android. For an App Store product
+this is the correct trade. The `stickshift-render-api` trait seam (below) is the single insertion
+point for an additional backend without touching ECS, physics, scene, or game code, and the web
+uses it: `stickshift-render-web` is a second backend there, on wgpu, so a game can also run in a
+browser (§2).
 
 ## 2. The render seam (blast-radius firewall)
 
@@ -49,6 +50,18 @@ process only through `stickshift-render` and the game binary — never through `
 `cargo tree -p stickshift-core` shows no `metal` (CI enforces the stricter rule on `stickshift-render-api`
 itself). The migrated renderer is
 guarded by an offscreen render pixel-hash (`stickshift-render/tests/pixel_hash.rs`).
+
+**A second backend: WebGPU, for the browser.** `stickshift-render-web` provides `WebGpuRenderer`,
+which implements the same three traits over `wgpu`: the browser's WebGPU when built for
+`wasm32-unknown-unknown`, and wgpu's own Metal backend natively, which is how its tests run. It
+makes the frame's CPU decisions through `stickshift-render-shared` exactly as the Metal backend
+does (light clusters, shadow fit, uniform layouts, de-indexing), and its WGSL
+(`stickshift-render-web/shaders/`) is a function-by-function port of `rasterization.metal`, so a
+change to the look changes both. Its parity tests (`stickshift-render-web/tests/parity.rs`) render
+a set of scenes (lighting, textures, the overlay, the sun, shadows, point and spot lights, clear
+coat, the atmosphere, fog) through both backends on a Mac and require the frames to agree within a
+small tolerance; today they are identical. `wgpu` reaches the process only through it. Not yet
+ported: drawing particles (they are scheduled), frame capture, and GPU frame times.
 
 **Flexible vertex layout through the seam.** The backend now builds its Metal vertex
 descriptor **from the `VertexLayout` in `MeshData`** — mapping each `VertexAttribute`'s
@@ -173,6 +186,7 @@ stickshift-engine/
 │   ├── stickshift-render-api    # RenderDevice/FrameRecorder traits       (new seam)
 │   ├── stickshift-render-shared # CPU side every render backend shares    (new)
 │   ├── stickshift-render        # raw-Metal impl of stickshift-render-api      (refactor)
+│   ├── stickshift-render-web    # WebGPU impl of stickshift-render-api (browser) (new)
 │   ├── stickshift-core          # app/lifecycle + platform (#[cfg])       (refactor)
 │   ├── stickshift-assets        # glTF + textures                         (new)
 │   ├── stickshift-audio         # kira wrapper: sounds/one-shots/loops    (new)
@@ -181,7 +195,8 @@ stickshift-engine/
 └── scripts/                # preflight, doc-anchor check, GIF assembly
 ```
 
-The Metal shader source lives in `crates/stickshift-render/shaders/`.
+The Metal shader source lives in `crates/stickshift-render/shaders/`, and its WGSL port for the
+WebGPU backend in `crates/stickshift-render-web/shaders/`.
 
 Dependency direction is acyclic: `stickshift-math` is a leaf; `stickshift-core` sits at the
 top. Game concepts (car, road, score) never enter engine crates — the boundary is a
@@ -213,7 +228,7 @@ A game implements `stickshift_core::Game`; the engine runs it the same way under
         Accumulator, InputState, Camera, Audio, GraphicsState, Scene (World + PhysicsWorld)
                                    |
                     Renderer (the stickshift-render-api seam)
-                       MetalRenderer (stickshift-render)
+     MetalRenderer (stickshift-render)  |  WebGpuRenderer (stickshift-render-web, in a browser)
 ```
 
 - **One loop, one session.** The winit runner is an adapter: it maps winit's window events to
@@ -239,7 +254,7 @@ A game implements `stickshift_core::Game`; the engine runs it the same way under
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Rendering | raw Metal (`metal`) | Apple-only; behind `stickshift-render-api` |
+| Rendering | raw Metal (`metal`); WebGPU (`wgpu`) in a browser | Both behind `stickshift-render-api` |
 | Windowing | `winit` (macOS, in the Rust runner) | A host that owns its view and display link drives the same `Session` (§3a); iOS (v0.9) works that way |
 | Math | `glam` | leaf crate |
 | ECS | `hecs` | already integrated in the prototype |

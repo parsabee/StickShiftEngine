@@ -140,9 +140,10 @@ jobs:
       - name: Test the renderer with precompiled shaders
         run: cargo test -p stickshift-render --features stickshift-render/precompiled-shaders
 
-  # The engine in the browser: every crate but the Metal renderer builds for wasm32
-  # and lints clean there, and the loop runs as WebAssembly (under Node), clock,
-  # physics and audio included. Nothing here needs macOS, so it runs on Linux.
+  # The engine in the browser: every crate but the Metal renderer (the WebGPU one
+  # included) builds for wasm32 and lints clean there, and the loop runs as
+  # WebAssembly (under Node), clock, physics and audio included. Nothing here needs
+  # macOS, so it runs on Linux.
   wasm:
     name: wasm32 (browser)
     runs-on: ubuntu-latest
@@ -166,6 +167,12 @@ jobs:
         run: |
           cargo check --target wasm32-unknown-unknown --workspace --exclude stickshift-render
           cargo check --target wasm32-unknown-unknown -p stickshift-core --no-default-features
+
+      # In a browser the WebGPU renderer must drive the browser's own WebGPU: no
+      # wgpu-core (wgpu's native implementation, which would also bring WebGL) and no
+      # Metal may be compiled into it.
+      - name: The WebGPU renderer uses the browser's WebGPU alone
+        run: "! cargo tree -p stickshift-render-web --target wasm32-unknown-unknown -e normal | grep -qiE 'wgpu-core|wgpu-hal|metal'"
 
       - name: Clippy for wasm32 (deny warnings)
         run: |
