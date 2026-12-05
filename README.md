@@ -11,7 +11,7 @@
 [![Docs](https://github.com/parsabee/StickShiftEngine/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/parsabee/StickShiftEngine/actions/workflows/docs.yml)
 [![API docs](https://img.shields.io/badge/docs-API%20reference-blue?logo=rust)](https://parsabee.github.io/StickShiftEngine/)
 [![Release](https://img.shields.io/github/v/release/parsabee/StickShiftEngine?include_prereleases)](https://github.com/parsabee/StickShiftEngine/releases)
-[![Status](https://img.shields.io/badge/status-pre--release-orange)](#project-status)
+[![Status](https://img.shields.io/badge/status-pre--release-orange)](CHANGELOG.md)
 <br>
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![MSRV](https://img.shields.io/badge/rust-1.91%2B-orange?logo=rust)](rust-toolchain.toml)
@@ -51,7 +51,6 @@ its loop, world, streaming, physics, audio and rendering.
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Using the engine in a game](#using-the-engine-in-a-game)
-- [Project status](#project-status)
 - [Documentation](#documentation)
 - [Workspace layout](#workspace-layout)
 - [Contributing](#contributing)
@@ -165,26 +164,6 @@ stickshift-scene = { git = "https://github.com/parsabee/StickShiftEngine", tag =
 
 [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) goes from an empty crate to a game the engine
 runs, windowed and headless.
-
-## Project status
-
-Stick Shift Engine was built by **migrating and refactoring** an earlier prototype into this repo, module
-by module, under a test-and-document-as-you-go discipline: nothing was migrated without unit tests
-and rustdoc. The prototype's provenance is recorded in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-| Release | State |
-|---|---|
-| `v0.1.0-alpha.2` | macOS on Apple Silicon: the engine crates, the playable demo, and a Homebrew install |
-| `v0.1.0-beta.1` | The async-shaped C API (`libstickshift`, `stickshift.h`, a Swift module map), sRGB colour textures and correct normals, docs that match the code, and a test and bug-fix pass |
-| `v0.1.0-beta.2` | The rename to Stick Shift Engine: crates, C API, Homebrew, repository and docs; no functional changes |
-| `v0.1.0` | GPU frame timing and a renderer benchmark, release builds with precompiled shaders, and fixes for every bug the beta audit found |
-| `v0.2.0` | Point and spot lights and emissive materials, a host-driven loop (`Session`) with a core that builds for iOS, and the engine as Rust crates only |
-| `v0.2.1` | Imported glTF material names, and a moving sun keeps its highlights and shadows steady |
-| `v0.2.2` | The sky grades by elevation, so the world meets the horizon without a seam |
-| `v0.3.0` | GPU particles and marks on the ground, clear coat, the atmosphere (fog, rainbows, lightning), audio layers, recording to a movie and diagnostics capture, and iPhone and iPad screens on a Mac |
-| `v0.4.0` (current) | The engine in the browser: WebAssembly builds, a WebGPU backend that matches the Metal one, a browser host, and touch input |
-
-What each release changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
