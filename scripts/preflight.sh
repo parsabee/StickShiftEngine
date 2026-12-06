@@ -3,19 +3,23 @@
 # dependencies are installed. Run this before your first build; CI runs it too.
 # Exits non-zero if a REQUIRED tool is missing.
 #
-#   ./scripts/preflight.sh          check what's needed to build the engine today
-#   ./scripts/preflight.sh --ios    ALSO require the iOS + precompiled .metallib toolchain
+#   ./scripts/preflight.sh               check what's needed to build the engine
+#   ./scripts/preflight.sh --metallib    ALSO require the precompiled .metallib toolchain
 #
-# Two tiers:
-#   * Required now  — build + run the engine on macOS (Stick Shift Engine is Apple-only).
-#   * iOS / .metallib — full Xcode (metal/metallib shader compiler) + rustup iOS
-#                     targets. Only a warning by default; a hard requirement with
-#                     --ios (needed for precompiled shaders and iOS builds).
+# Three tiers:
+#   * Required  — build + run the engine on macOS. The engine builds on a Mac; the
+#                 currently supported platforms are macOS (Metal) and the browser
+#                 (WebAssembly and WebGPU).
+#   * .metallib — full Xcode (metal/metallib shader compiler). Only a warning by
+#                 default; a hard requirement with --metallib (needed for release
+#                 builds with precompiled shaders).
+#   * Web       — rustup's wasm32-unknown-unknown target and wasm-bindgen, to build a
+#                 game for the browser. Only ever a warning.
 set -uo pipefail
 
 MIN_RUST="1.91.0"
-ios=0
-[ "${1:-}" = "--ios" ] && ios=1
+metallib=0
+[ "${1:-}" = "--metallib" ] && metallib=1
 fail=0
 
 green="\033[32m"; red="\033[31m"; yellow="\033[33m"; reset="\033[0m"
@@ -33,7 +37,7 @@ echo "Platform:"
 if [ "$(uname -s)" = "Darwin" ]; then
   ok "macOS" "$(sw_vers -productVersion 2>/dev/null)"
 else
-  miss "macOS" "Stick Shift Engine targets Apple platforms only (raw Metal)"
+  miss "macOS" "Stick Shift Engine builds on macOS (raw Metal), the browser build included"
 fi
 
 echo
@@ -60,28 +64,33 @@ else
 fi
 
 echo
-echo "Required for iOS builds + precompiled .metallib shaders:"
+echo "Required for precompiled .metallib shaders:"
 if xcode-select -p 2>/dev/null | grep -q "Xcode.app"; then
   ok "Xcode" "$(xcode-select -p)"
 else
-  need "$ios" "Xcode" "install Xcode.app, then: sudo xcode-select -s /Applications/Xcode.app"
+  need "$metallib" "Xcode" "install Xcode.app, then: sudo xcode-select -s /Applications/Xcode.app"
 fi
 if xcrun -sdk macosx metal --version >/dev/null 2>&1; then
   ok "metal" "shader compiler present"
 else
-  need "$ios" "metal/metallib" "needs full Xcode (Xcode 16.3+: xcodebuild -downloadComponent MetalToolchain)"
+  need "$metallib" "metal/metallib" "needs full Xcode (Xcode 16.3+: xcodebuild -downloadComponent MetalToolchain)"
 fi
+
+echo
+echo "For the browser (WebAssembly):"
 if have rustup; then
-  ok "rustup" "$(rustup --version 2>/dev/null | awk '{print $2}')"
-  for t in aarch64-apple-ios aarch64-apple-ios-sim; do
-    if rustup target list --installed 2>/dev/null | grep -q "^$t$"; then
-      ok "target" "$t"
-    else
-      need "$ios" "target" "rustup target add $t"
-    fi
-  done
+  if rustup target list --installed 2>/dev/null | grep -q "^wasm32-unknown-unknown$"; then
+    ok "target" "wasm32-unknown-unknown"
+  else
+    warn "target" "rustup target add wasm32-unknown-unknown"
+  fi
 else
-  need "$ios" "rustup" "Homebrew rust is host-only; install rustup for iOS targets"
+  warn "rustup" "Homebrew rust is host-only; install rustup for the wasm32 target"
+fi
+if have wasm-bindgen; then
+  ok "wasm-bindgen" "$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')"
+else
+  warn "wasm-bindgen" "cargo install wasm-bindgen-cli (the version in Cargo.lock)"
 fi
 
 echo

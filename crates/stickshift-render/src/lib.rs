@@ -97,7 +97,7 @@
 //! which needs no toolchain beyond the Command Line Tools. The `precompiled-shaders`
 //! feature instead embeds a `.metallib` compiled ahead of time by `build.rs` and loads
 //! it with `new_library_with_data`, so nothing is compiled at runtime; building it
-//! requires the Metal toolchain (full Xcode; see `scripts/preflight.sh --ios`). Release
+//! requires the Metal toolchain (full Xcode; see `scripts/preflight.sh --metallib`). Release
 //! builds turn it on.
 
 #![deny(missing_docs)]

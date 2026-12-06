@@ -7,16 +7,14 @@ Status: authoritative. Decisions here are intentional constraints, not defaults.
 
 ## 1. Targets and the rendering choice
 
-Stick Shift Engine targets **macOS and iPhone only** (macOS today; iOS is planned for v0.9, right before 1.0). On both, Metal is the single native GPU
-API, so the engine uses **raw Metal** (`metal` crate) directly — this is *one* rendering
-code path across both targets, not two, and it gives direct access to TBDR features
-(memoryless attachments, tile memory) that portable abstractions expose late or not at all.
+Stick Shift Engine currently supports **macOS** and **the browser** (WebAssembly). On a Mac,
+Metal is the native GPU API, so the engine uses **raw Metal** (`metal` crate) directly, which gives
+direct access to TBDR features (memoryless attachments, tile memory) that portable abstractions
+expose late or not at all. In a browser it renders through WebGPU: `stickshift-render-web` is a
+second backend, on wgpu, with the Metal shaders ported to WGSL (§2).
 
-We deliberately give up portability to Windows/Linux/Android. For an App Store product
-this is the correct trade. The `stickshift-render-api` trait seam (below) is the single insertion
-point for an additional backend without touching ECS, physics, scene, or game code, and the web
-uses it: `stickshift-render-web` is a second backend there, on wgpu, so a game can also run in a
-browser (§2).
+The `stickshift-render-api` trait seam (below) is the single insertion point for a backend, so
+neither backend touches ECS, physics, scene, or game code.
 
 ## 2. The render seam (blast-radius firewall)
 
@@ -61,7 +59,7 @@ change to the look changes both. Its parity tests (`stickshift-render-web/tests/
 a set of scenes (lighting, textures, the overlay, the sun, shadows, point and spot lights, clear
 coat, the atmosphere, fog, particles) through both backends on a Mac and require the frames to
 agree within a small tolerance; today they are identical. `wgpu` reaches the process only through
-it. Not yet ported: frame capture, and GPU frame times.
+it. It does not do frame capture or GPU frame times.
 
 **The browser host.** `stickshift-web` runs a game in a page: `start(canvas, game, config)` builds
 a `WebGpuRenderer` for the canvas (`WebGpuRenderer::from_canvas`, so the host names no `wgpu`) and
@@ -106,8 +104,8 @@ geometry into the sky horizon color, hiding the streaming spawn edge (pairs with
 (4x) wraps all of it: the scene renders into a multisampled color + depth attachment
 and resolves **in-tile** into the single-sample target via the `MultisampleResolve` store action, so
 the multisampled buffers never spill to system memory. The MSAA color/depth attachments are
-**memoryless-ready**: their storage mode is a single cfg hook (`MSAA_MEMORYLESS`, iOS ⇒
-`Memoryless`), which the iOS build will use; macOS uses `Private`. The offscreen pixel-hash path
+**memoryless-ready**: their storage mode is a single cfg hook (`MSAA_MEMORYLESS`: `Memoryless`
+when built for iOS, `Private` on macOS). The offscreen pixel-hash path
 still produces a readable, resolved single-sample texture. **Bloom is not implemented**
 (it needs extra half-resolution targets and ping-pong passes). Because the look changed intentionally, both pixel-hash references were re-blessed.
 
@@ -199,7 +197,7 @@ stickshift-engine/
 │   ├── stickshift-assets        # glTF + textures                         (new)
 │   ├── stickshift-audio         # kira wrapper: sounds/one-shots/loops    (new)
 │   └── stickshift-video         # movie writer (AVFoundation H.264)       (new)
-├── docs/                   # architecture, design, guides, roadmap
+├── docs/                   # architecture, design, guides, benchmarks
 └── scripts/                # preflight, doc-anchor check, GIF assembly
 ```
 
@@ -262,15 +260,15 @@ A game implements `stickshift_core::Game`; the engine runs it the same way under
   phone and in a phone-sized window.
 - **No windowing without the feature.** `stickshift-core` without `windowed` has neither winit nor
   the AppKit menu (a CI dependency firewall checks), and settings persistence is Foundation only,
-  so it builds for iOS. `stickshift-render` still links AppKit through its `cocoa` dependency;
-  gating that on macOS comes with iOS.
+  so it also builds for iOS (CI checks). `stickshift-render` links AppKit through its `cocoa`
+  dependency.
 
 ## 4. Engine stack
 
 | Concern | Choice | Notes |
 |---|---|---|
 | Rendering | raw Metal (`metal`); WebGPU (`wgpu`) in a browser | Both behind `stickshift-render-api` |
-| Windowing | `winit` (macOS, in the Rust runner) | A host that owns its view and display link drives the same `Session` (§3a); iOS (v0.9) works that way |
+| Windowing | `winit` (macOS, in the Rust runner) | A host that owns its view and display link drives the same `Session` (§3a), as `stickshift-web` does in a browser |
 | Math | `glam` | leaf crate |
 | ECS | `hecs` | already integrated in the prototype |
 | Physics | `rapier3d` | behind `stickshift-physics`, with a body/collider removal API |
@@ -306,8 +304,8 @@ monotonic clock, variable steps) share **one** loop implementation
 through this crate and its single engine-side consumer, `stickshift-core`. Nothing below the render seam,
 and no other engine crate, gains an audio dependency. `kira`'s feature set is trimmed the same way
 `gltf`/`image` are (`default-features = false`, only `cpal`, `cpal-realtime`, `wav`, `pcm` — the
-demo's assets are 16-bit PCM WAV and this engine is Apple-only, so mp3/ogg/vorbis/flac/aac and
-`cpal-realtime-dbus` are dead weight).
+demo's assets are 16-bit PCM WAV and Linux is not a supported platform, so mp3/ogg/vorbis/flac/aac
+and `cpal-realtime-dbus` are dead weight).
 
 Sounds are decoded **once, at load**, keyed by path (the "upload once, reference by handle" discipline again), so no
 play call touches the filesystem and nothing on the per-frame path allocates. Playback is driven by
@@ -384,8 +382,8 @@ shadowed, since the sky is still overhead in a shadow, so dark paint keeps its s
 the glint is. It rides in the spare lane of the per-draw emissive (`w`), so it needs no extra
 binding, and a draw without one skips it and shades exactly as before.
 
-**Not yet:** shadows from local lights (a shadowed spot for headlights is the likely first), light
-cookies, and bloom, which would make bright emitters bleed light onto their surroundings.
+**Not implemented:** shadows from local lights, light cookies, and bloom (bright emitters do not
+bleed light onto their surroundings).
 
 ### 4d. Particles
 
@@ -432,8 +430,8 @@ The ring is 3 MB; the emitter table and spawn batches each have one region per i
 written once per frame like the light ring, so particles add no per-frame allocation. On an M3 Max,
 60,000 live particles add about 0.23 ms of GPU time to a 1080p frame ([BENCHMARKS.md](BENCHMARKS.md)).
 
-**Not yet:** depth-sorted alpha particles, soft particles (fading where they meet geometry), and
-textured or flipbook particles.
+**Not implemented:** depth-sorted alpha particles, soft particles (fading where they meet
+geometry), and textured or flipbook particles.
 
 ### 4e. Recording
 
@@ -503,7 +501,7 @@ The engine keeps `rapier3d`, wrapped in `stickshift-physics`. The scene owns a `
 to its hecs `World`, steps it once after every fixed update (`Scene::step_physics`), frees a body
 together with its entity on despawn, and shifts every body on a floating-origin rebase. The wrapper
 adds the **body/collider removal API** an endless world needs to despawn what falls behind, and it
-hides rapier, so replacing it later would not ripple through the engine; no replacement is planned.
+hides rapier, so replacing it would not ripple through the engine.
 A game's own motion (a car's lane changes, say) can stay kinematic and game-owned next to it.
 
 **Status:** the wrapper has migrated into `crates/stickshift-physics` and the removal
