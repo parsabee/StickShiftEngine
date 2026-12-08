@@ -14,6 +14,17 @@
 //! Unlike Metal there is no frames-in-flight ring: each frame's uniforms go up
 //! with [`wgpu::Queue::write_buffer`], which wgpu orders after the GPU work
 //! already submitted, so one buffer of each kind serves every frame.
+//!
+//! Each pass draws only what it can see ([`stickshift_render_shared::cull`]):
+//! the scene pass what reaches into the camera's frustum, the shadow pass what
+//! reaches into the sun's. A draw neither can see is not recorded at all.
+//!
+//! In a browser, dropping a `wgpu` buffer or texture frees nothing: its GPU
+//! memory goes when JavaScript's garbage collector collects it, which on a
+//! phone may be long after the memory ran short. So the renderer destroys what
+//! it lets go of: a destroyed mesh's buffer, a destroyed texture, and its own
+//! buffers and attachments when it replaces them. One a recorded draw may still
+//! use waits until the frame is submitted (see `WebGpuRenderer::retire`).
 
 use stickshift_math::glam::{Mat4, Vec3};
 use stickshift_math::Transform;
@@ -23,6 +34,7 @@ use stickshift_render_api::{
     PipelineDescriptor, PipelineHandle, PipelineKind, RenderDevice, RenderSettings, SunSky,
     TextureData, TextureHandle, MAX_LIGHTS,
 };
+use stickshift_render_shared::cull::{Frustum, Sphere};
 use stickshift_render_shared::deindex::deindex;
 use stickshift_render_shared::lights::{
     ClusterInfo, GpuLight, LightBins, CLUSTER_COUNT, MAX_LIGHT_INDICES,
@@ -69,16 +81,20 @@ const OVERLAY_MODE_TEXTURED: f32 = 1.0;
 const OVERLAY_MODE_SDF: f32 = 2.0;
 const OVERLAY_MODE_TEXTURED_SRGB: f32 = 3.0;
 
-/// A persistent mesh: its de-indexed vertex buffer and which pipeline's layout
-/// it was packed on (`Some(true)` textured, `None` neither).
+/// A persistent mesh: its de-indexed vertex buffer, the sphere around its
+/// positions, and which pipeline's layout it was packed on (`Some(true)`
+/// textured, `None` neither).
 struct MeshEntry {
     buffer: Option<wgpu::Buffer>,
     vertex_count: u32,
+    bounds: Option<Sphere>,
     textured: Option<bool>,
 }
 
 /// A texture, with a bind group for each sampler that reads it.
 struct TextureEntry {
+    /// Kept to be destroyed with the entry.
+    texture: wgpu::Texture,
     /// Group 2 of the textured pipeline: the trilinear, repeating sampler.
     mesh_group: wgpu::BindGroup,
     /// Group 1 of the overlay: the clamped, base-level sampler.
@@ -90,11 +106,40 @@ struct TextureEntry {
 struct DrawRecord {
     buffer: wgpu::Buffer,
     vertex_count: u32,
+    /// Whether the camera sees it: the scene pass draws it.
+    in_view: bool,
+    /// Whether it casts into the shadow map: the shadow pass draws it.
+    casts: bool,
     /// The draw's slot in the draw-uniform buffer.
     slot: u32,
     textured: bool,
     /// The base-colour texture's bind group (textured draws).
     texture: Option<wgpu::BindGroup>,
+}
+
+/// A GPU resource let go of, to be destroyed (see `WebGpuRenderer::retire`).
+enum Retired {
+    Buffer(wgpu::Buffer),
+    Texture(wgpu::Texture),
+}
+
+impl Retired {
+    fn destroy(self) {
+        match self {
+            Self::Buffer(buffer) => buffer.destroy(),
+            Self::Texture(texture) => texture.destroy(),
+        }
+    }
+}
+
+/// The MSAA colour and depth attachments, for a `width` × `height` target.
+struct Msaa {
+    width: u32,
+    height: u32,
+    color: wgpu::Texture,
+    depth: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
 }
 
 /// What the frame renders into.
@@ -134,6 +179,9 @@ struct FrameShading {
     /// The view-projection the light block was captured with; the frame's
     /// lights are binned against it.
     view_projection: Mat4,
+    /// What the shadow pass can draw into the map, from the fitted light
+    /// view-projection.
+    casters: Frustum,
 }
 
 /// The WebGPU renderer.
@@ -157,6 +205,7 @@ pub struct WebGpuRenderer {
     clusters_buffer: wgpu::Buffer,
     indices_buffer: wgpu::Buffer,
     shadow_frame_group: wgpu::BindGroup,
+    shadow_texture: wgpu::Texture,
     shadow_map: wgpu::TextureView,
     shadow_map_size: u32,
     frame_group: wgpu::BindGroup,
@@ -179,7 +228,11 @@ pub struct WebGpuRenderer {
     white: TextureEntry,
 
     // The MSAA attachments, sized to the target and rebuilt when it resizes.
-    msaa: Option<(u32, u32, wgpu::TextureView, wgpu::TextureView)>,
+    msaa: Option<Msaa>,
+
+    // Resources let go of while a frame was open, destroyed once it is
+    // submitted.
+    retired: Vec<Retired>,
 
     // Resources.
     meshes: Registry<MeshEntry>,
@@ -188,6 +241,8 @@ pub struct WebGpuRenderer {
 
     // Sticky seam state.
     view_projection: Mat4,
+    /// What `view_projection` sees.
+    view_frustum: Frustum,
     camera_position: Vec3,
     light: LightUniforms,
     atmosphere: Atmosphere,
@@ -209,6 +264,8 @@ pub struct WebGpuRenderer {
     rejected_lights: u64,
     dropped_lights: u64,
     submitted_frames: u64,
+    /// The draws the last submitted frame's scene and shadow passes encoded.
+    pass_draws: (u32, u32),
 
     // Particles: the planner decides what to spawn and which slots are live
     // (`stickshift_render_shared::particles`); the GPU spawns, moves and draws
@@ -379,7 +436,7 @@ impl WebGpuRenderer {
         let render_settings = RenderSettings::default();
         let shadow_map_size =
             shadow_map_size_for(render_settings.shadows).unwrap_or(SHADOW_MAP_SIZE_OFF);
-        let shadow_map = new_shadow_map(&device, shadow_map_size);
+        let (shadow_texture, shadow_map) = new_shadow_map(&device, shadow_map_size);
         let frame_group = new_frame_group(
             &device,
             &pipelines,
@@ -437,6 +494,7 @@ impl WebGpuRenderer {
             clusters_buffer,
             indices_buffer,
             shadow_frame_group,
+            shadow_texture,
             shadow_map,
             shadow_map_size,
             frame_group,
@@ -451,10 +509,12 @@ impl WebGpuRenderer {
             overlay_vertices: Vec::new(),
             overlay_textures: Vec::new(),
             msaa: None,
+            retired: Vec::new(),
             meshes: Registry::new(),
             textures: Vec::new(),
             pipeline_kinds: Vec::new(),
             view_projection: Mat4::IDENTITY,
+            view_frustum: Frustum::of_view_projection(Mat4::IDENTITY),
             camera_position: Vec3::ZERO,
             base_fog: (light.fog_start, light.fog_density),
             light,
@@ -474,6 +534,7 @@ impl WebGpuRenderer {
             rejected_lights: 0,
             dropped_lights: 0,
             submitted_frames: 0,
+            pass_draws: (0, 0),
             particles: ParticlePlanner::new(),
             particle_gpu,
         };
@@ -571,6 +632,34 @@ impl WebGpuRenderer {
         self.submitted_frames
     }
 
+    /// The draws the last submitted frame's scene pass encoded: those the
+    /// camera could see.
+    #[must_use]
+    pub fn scene_draw_count(&self) -> u32 {
+        self.pass_draws.0
+    }
+
+    /// The draws the last submitted frame's shadow pass encoded: those that
+    /// could cast into the shadow map (none while shadows are off).
+    #[must_use]
+    pub fn shadow_draw_count(&self) -> u32 {
+        self.pass_draws.1
+    }
+
+    /// Let go of a GPU resource: destroy it now, or, while a frame is open
+    /// (a draw it recorded may use it), once that frame is submitted.
+    ///
+    /// Destroying is safe for work already submitted: WebGPU (and wgpu
+    /// natively) finishes that work first. It is not for a frame still being
+    /// recorded, whose passes are encoded at `submit`.
+    fn retire(&mut self, retired: Retired) {
+        if self.frame.is_some() {
+            self.retired.push(retired);
+        } else {
+            retired.destroy();
+        }
+    }
+
     /// The current settings ([`RenderDevice::set_render_settings`]).
     #[must_use]
     pub fn render_settings(&self) -> RenderSettings {
@@ -664,6 +753,7 @@ impl WebGpuRenderer {
             shadow_map: self.shadow_map.clone(),
             frame_group: self.frame_group.clone(),
             view_projection: self.view_projection,
+            casters: Frustum::of_shadow_casters(fit.light_view_projection),
         };
         if let Some(frame) = &mut self.frame {
             frame.shading = Some(shading);
@@ -671,7 +761,7 @@ impl WebGpuRenderer {
     }
 
     /// Record a draw of `mesh` with model matrix `model` (see the Metal
-    /// backend's `record_draw`).
+    /// backend's `record_draw`), unless neither pass can see it.
     fn record_draw(&mut self, mesh: MeshHandle, model: Mat4, material: &MaterialParams) {
         self.capture_shading();
         let Some(frame) = &self.frame else {
@@ -685,10 +775,21 @@ impl WebGpuRenderer {
             self.rejected_draws += 1;
             return;
         }
-        let Some(buffer) = entry.buffer.clone() else {
+        let (Some(buffer), Some(bounds)) = (&entry.buffer, entry.bounds) else {
             return;
         };
         let vertex_count = entry.vertex_count;
+        self.frame_counts.draws += 1;
+        let world = bounds.transformed(model);
+        let in_view = self.view_frustum.sees(&world);
+        let casts = frame
+            .shading
+            .as_ref()
+            .is_some_and(|shading| shading.casts_shadows && shading.casters.sees(&world));
+        if !in_view && !casts {
+            return;
+        }
+        let buffer = buffer.clone();
 
         let draw = DrawUniforms {
             uniforms: Uniforms {
@@ -722,11 +823,12 @@ impl WebGpuRenderer {
         self.draws.push(DrawRecord {
             buffer,
             vertex_count,
+            in_view,
+            casts,
             slot: slot as u32,
             textured,
             texture,
         });
-        self.frame_counts.draws += 1;
     }
 
     /// Append `quad` to the frame's overlay (see the Metal backend's
@@ -796,12 +898,14 @@ impl WebGpuRenderer {
         let needed = self.draws.len() as u64;
         if needed > self.draw_slots {
             let slots = needed.next_power_of_two();
-            self.draw_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            let grown = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("draws"),
                 size: slots * UNIFORM_RING_STRIDE,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            let old = std::mem::replace(&mut self.draw_buffer, grown);
+            self.retire(Retired::Buffer(old));
             self.draw_slots = slots;
             self.draw_group = new_draw_group(&self.device, &self.pipelines, &self.draw_buffer);
         }
@@ -820,12 +924,14 @@ impl WebGpuRenderer {
         }
         if needed > self.overlay_capacity {
             let capacity = needed.next_power_of_two();
-            self.overlay_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            let grown = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("overlay vertices"),
                 size: capacity * size_of::<OverlayVertex>() as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            let old = std::mem::replace(&mut self.overlay_buffer, grown);
+            self.retire(Retired::Buffer(old));
             self.overlay_capacity = capacity;
         }
         self.queue
@@ -836,34 +942,45 @@ impl WebGpuRenderer {
             .write_buffer(&self.overlay_uniform_buffer, 0, &bytes);
     }
 
-    /// The MSAA colour and depth attachments for a `width` × `height` frame.
+    /// The MSAA colour and depth attachments for a `width` × `height` frame,
+    /// rebuilt (the old ones destroyed) when the size changes.
     fn msaa_views(&mut self, width: u32, height: u32) -> (wgpu::TextureView, wgpu::TextureView) {
-        if let Some((w, h, color, depth)) = &self.msaa {
-            if (*w, *h) == (width, height) {
-                return (color.clone(), depth.clone());
+        if let Some(msaa) = &self.msaa {
+            if (msaa.width, msaa.height) == (width, height) {
+                return (msaa.color_view.clone(), msaa.depth_view.clone());
             }
         }
         let attachment = |label: &str, format: wgpu::TextureFormat| {
-            self.device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: extent(width, height),
-                    mip_level_count: 1,
-                    sample_count: MSAA_SAMPLES,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                })
-                .create_view(&wgpu::TextureViewDescriptor::default())
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent(width, height),
+                mip_level_count: 1,
+                sample_count: MSAA_SAMPLES,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
         };
         let color = attachment("MSAA colour", self.color_format);
         let depth = attachment("MSAA depth", DEPTH_FORMAT);
-        self.msaa = Some((width, height, color.clone(), depth.clone()));
-        (color, depth)
+        let msaa = Msaa {
+            width,
+            height,
+            color_view: color.create_view(&wgpu::TextureViewDescriptor::default()),
+            depth_view: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            color,
+            depth,
+        };
+        let views = (msaa.color_view.clone(), msaa.depth_view.clone());
+        if let Some(old) = self.msaa.replace(msaa) {
+            self.retire(Retired::Texture(old.color));
+            self.retire(Retired::Texture(old.depth));
+        }
+        views
     }
 
-    /// The depth-only shadow pass: every recorded draw, as a caster, from the
+    /// The depth-only shadow pass: every recorded draw that can cast, from the
     /// sun into the shadow map.
     fn encode_shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, shading: &FrameShading) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -883,7 +1000,7 @@ impl WebGpuRenderer {
         });
         pass.set_bind_group(0, &self.shadow_frame_group, &[]);
         let mut bound_textured = None;
-        for draw in &self.draws {
+        for draw in self.draws.iter().filter(|draw| draw.casts) {
             if bound_textured != Some(draw.textured) {
                 pass.set_pipeline(if draw.textured {
                     &self.pipelines.shadow_textured
@@ -898,8 +1015,8 @@ impl WebGpuRenderer {
         }
     }
 
-    /// The scene pass: the sky, every recorded draw lit, then the overlay,
-    /// 4× MSAA resolved into `frame`'s target.
+    /// The scene pass: the sky, every recorded draw the camera sees lit, then
+    /// the overlay, 4× MSAA resolved into `frame`'s target.
     fn encode_scene_pass(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -937,7 +1054,7 @@ impl WebGpuRenderer {
         pass.draw(0..3, 0..1);
 
         let mut bound_textured = None;
-        for draw in &self.draws {
+        for draw in self.draws.iter().filter(|draw| draw.in_view) {
             if bound_textured != Some(draw.textured) {
                 pass.set_pipeline(if draw.textured {
                     &self.pipelines.textured
@@ -1008,6 +1125,7 @@ impl RenderDevice for WebGpuRenderer {
         let empty = MeshEntry {
             buffer: None,
             vertex_count: 0,
+            bounds: None,
             textured,
         };
         if stride == 0 || data.indices.is_empty() || data.vertices.len() < stride {
@@ -1018,6 +1136,10 @@ impl RenderDevice for WebGpuRenderer {
         if expanded.is_empty() || expanded.len() as u64 > max {
             return self.meshes.insert(empty);
         }
+        // A mesh with no finite position puts nothing on screen.
+        let Some(bounds) = Sphere::around_positions(&expanded, stride) else {
+            return self.meshes.insert(empty);
+        };
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("mesh"),
             size: (expanded.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
@@ -1034,12 +1156,20 @@ impl RenderDevice for WebGpuRenderer {
         self.meshes.insert(MeshEntry {
             buffer: Some(buffer),
             vertex_count: (expanded.len() / stride) as u32,
+            bounds: Some(bounds),
             textured,
         })
     }
 
+    /// Free the mesh and destroy its buffer (see `retire`).
     fn destroy_mesh(&mut self, handle: MeshHandle) {
-        let _ = self.meshes.remove(handle);
+        if let Ok(MeshEntry {
+            buffer: Some(buffer),
+            ..
+        }) = self.meshes.remove(handle)
+        {
+            self.retire(Retired::Buffer(buffer));
+        }
     }
 
     /// Upload a texture with a full mip chain. A zero side is treated as 1;
@@ -1078,9 +1208,14 @@ impl RenderDevice for WebGpuRenderer {
         TextureHandle(id)
     }
 
+    /// Free the texture and destroy it (see `retire`).
     fn destroy_texture(&mut self, handle: TextureHandle) {
-        if let Some(slot) = self.textures.get_mut(handle.0 as usize) {
-            *slot = None;
+        if let Some(entry) = self
+            .textures
+            .get_mut(handle.0 as usize)
+            .and_then(Option::take)
+        {
+            self.retire(Retired::Texture(entry.texture));
         }
     }
 
@@ -1168,7 +1303,10 @@ impl RenderDevice for WebGpuRenderer {
         };
         let size = shadow_map_size_for(settings.shadows).unwrap_or(SHADOW_MAP_SIZE_OFF);
         if size != self.shadow_map_size {
-            self.shadow_map = new_shadow_map(&self.device, size);
+            let (texture, view) = new_shadow_map(&self.device, size);
+            let old = std::mem::replace(&mut self.shadow_texture, texture);
+            self.retire(Retired::Texture(old));
+            self.shadow_map = view;
             self.shadow_map_size = size;
             self.frame_group = new_frame_group(
                 &self.device,
@@ -1218,6 +1356,7 @@ impl FrameRecorder for WebGpuRenderer {
 
     fn set_view_projection(&mut self, view_proj: Mat4) {
         self.view_projection = view_proj;
+        self.view_frustum = Frustum::of_view_projection(view_proj);
     }
 
     fn set_camera_position(&mut self, position: Vec3) {
@@ -1316,6 +1455,15 @@ impl FrameRecorder for WebGpuRenderer {
         }
         self.encode_scene_pass(&mut encoder, &frame, &shading, &particles);
         self.queue.submit([encoder.finish()]);
+        // What the frame's draws may have used can go now it is submitted.
+        for retired in self.retired.drain(..) {
+            retired.destroy();
+        }
+        let count = |pass: fn(&DrawRecord) -> bool| {
+            u32::try_from(self.draws.iter().filter(|draw| pass(draw)).count()).unwrap_or(u32::MAX)
+        };
+        // No draw casts in a frame without shadows.
+        self.pass_draws = (count(|draw| draw.in_view), count(|draw| draw.casts));
         if let Some(texture) = frame.surface_texture {
             self.queue.present(texture);
         }
@@ -1484,25 +1632,26 @@ fn upload_texture(
     TextureEntry {
         mesh_group: group(&pipelines.mesh_sampler),
         overlay_group: group(&pipelines.overlay_sampler),
+        texture,
         srgb,
     }
 }
 
 /// A `size`² shadow map, rendered into by the shadow pass and read by the lit
-/// shaders.
-fn new_shadow_map(device: &wgpu::Device, size: u32) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow map"),
-            size: extent(size, size),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor::default())
+/// shaders, and its view.
+fn new_shadow_map(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("shadow map"),
+        size: extent(size, size),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    (texture, view)
 }
 
 /// The frame's bind group: the light block, sky effects, cluster header,

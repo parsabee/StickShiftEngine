@@ -19,7 +19,7 @@ use web_sys::{
 };
 
 use crate::input::{button_from_index, key_from_code};
-use crate::view::{timestamp_ns, view_for};
+use crate::view::{capped_ratio, timestamp_ns, view_for};
 
 /// How [`start`] runs a game.
 #[derive(Debug, Clone)]
@@ -35,6 +35,16 @@ pub struct WebConfig {
     /// ([`Audio::with_deferred_device`]). A loop or layer the game started
     /// before then starts with it. `false` keeps the game silent.
     pub audio: bool,
+    /// The most device pixels per CSS pixel the canvas is drawn at. Default
+    /// `None`: as many as the display has.
+    ///
+    /// A phone's display may have three device pixels to each CSS pixel, nine
+    /// to a CSS pixel's area, and drawing every one costs its GPU dearly. At
+    /// `Some(2.0)` such a display draws at 2× and the browser scales the
+    /// canvas up the rest of the way, while a 1× or 2× display is unchanged.
+    /// The graphics settings' render scale applies on top. A value that is not
+    /// a positive, finite number caps nothing.
+    pub max_pixel_ratio: Option<f64>,
 }
 
 impl Default for WebConfig {
@@ -42,6 +52,7 @@ impl Default for WebConfig {
         Self {
             settings: Some(SettingsStore::standard()),
             audio: true,
+            max_pixel_ratio: None,
         }
     }
 }
@@ -76,9 +87,10 @@ impl std::error::Error for StartError {
 
 /// Run `game` in `canvas`, until it asks to exit or [`Running::stop`].
 ///
-/// The canvas is the game's view. Its size on the page, in device pixels, is
-/// the drawable's (scaled by the render scale in effect), followed as the page
-/// lays it out again or moves to another display. Each animation frame runs
+/// The canvas is the game's view. Its size on the page, in device pixels (no
+/// more than [`WebConfig::max_pixel_ratio`] to a CSS pixel), is the drawable's
+/// (scaled by the render scale in effect), followed as the page lays it out
+/// again or moves to another display. Each animation frame runs
 /// [`Session::frame`] on the page's clock. The canvas takes the keyboard when
 /// clicked (it is made focusable, and focused now): keys go to the game while
 /// it has focus, and losing focus releases them. The pointer on it is the
@@ -105,7 +117,7 @@ pub async fn start<G: Game + 'static>(
     let document = window.document().ok_or(StartError::NoWindow)?;
 
     let css = css_size(&canvas);
-    let ratio = window.device_pixel_ratio();
+    let ratio = capped_ratio(window.device_pixel_ratio(), config.max_pixel_ratio);
     let view = view_for(css.0, css.1, ratio);
     let mut renderer = WebGpuRenderer::from_canvas(canvas.clone(), view.width, view.height)
         .await
@@ -140,6 +152,7 @@ pub async fn start<G: Game + 'static>(
         }),
         canvas: canvas.clone(),
         window,
+        max_pixel_ratio: config.max_pixel_ratio,
         document: document.clone(),
         listeners: RefCell::new(Vec::new()),
         frame: RefCell::new(None),
@@ -255,6 +268,8 @@ struct Host<G> {
     state: RefCell<State<G>>,
     canvas: HtmlCanvasElement,
     window: Window,
+    /// [`WebConfig::max_pixel_ratio`].
+    max_pixel_ratio: Option<f64>,
     document: Document,
     listeners: RefCell<Vec<Listener>>,
     frame: RefCell<Option<FrameCallback>>,
@@ -328,7 +343,7 @@ impl<G: Game + 'static> Host<G> {
     /// ratio alone [`HostEvent::ScaleChanged`].
     fn measure(&self, state: &mut State<G>) -> Option<HostEvent> {
         let css = css_size(&self.canvas);
-        let ratio = self.window.device_pixel_ratio();
+        let ratio = capped_ratio(self.window.device_pixel_ratio(), self.max_pixel_ratio);
         if css == state.css && ratio == state.ratio {
             return None;
         }

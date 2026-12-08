@@ -69,7 +69,7 @@ mod fetch;
 mod host;
 
 pub use input::{button_from_index, key_from_code};
-pub use view::{timestamp_ns, view_for};
+pub use view::{capped_ratio, timestamp_ns, view_for};
 
 #[cfg(target_arch = "wasm32")]
 pub use fetch::{fetch_bytes, FetchError};

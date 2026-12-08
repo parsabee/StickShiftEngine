@@ -198,3 +198,37 @@ fn particles_match_metal() {
         |r| common::particles(r, 30),
     );
 }
+
+#[test]
+fn culling_matches_metal() {
+    compare(
+        "OutOfSight",
+        |r| common::out_of_sight(r, true),
+        |r| common::out_of_sight(r, true),
+    );
+}
+
+#[test]
+fn metal_draws_in_each_pass_only_what_it_can_see() {
+    let Some(mut plain) = MetalRenderer::new_offscreen(WIDTH, HEIGHT) else {
+        common::no_gpu("no Metal device");
+        return;
+    };
+    let Some(mut r) = MetalRenderer::new_offscreen(WIDTH, HEIGHT) else {
+        return;
+    };
+    common::out_of_sight(&mut plain, false);
+    common::out_of_sight(&mut r, true);
+    use stickshift_render_api::RenderDevice;
+    assert_eq!(
+        r.frame_stats().map(|s| s.draws),
+        Some(4),
+        "every draw counts"
+    );
+    assert_eq!((r.scene_draw_count(), r.shadow_draw_count()), (2, 3));
+    assert_eq!(
+        r.read_pixels(),
+        plain.read_pixels(),
+        "what was left out changes no pixel"
+    );
+}

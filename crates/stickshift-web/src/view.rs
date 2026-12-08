@@ -31,6 +31,17 @@ pub fn view_for(css_width: f64, css_height: f64, device_pixel_ratio: f64) -> Vie
     View::new(pixels(css_width), pixels(css_height), ratio)
 }
 
+/// `device_pixel_ratio`, but no more than `max` when that is a positive,
+/// finite number: the ratio a canvas is drawn at under `WebConfig`'s
+/// `max_pixel_ratio`.
+#[must_use]
+pub fn capped_ratio(device_pixel_ratio: f64, max: Option<f64>) -> f64 {
+    match max {
+        Some(max) if max.is_finite() && max > 0.0 => device_pixel_ratio.min(max),
+        _ => device_pixel_ratio,
+    }
+}
+
 /// A `requestAnimationFrame` timestamp (milliseconds, a `DOMHighResTimeStamp`
 /// on the page's monotonic clock) in whole nanoseconds, for
 /// [`Clock::Timestamp`](stickshift_core::Clock::Timestamp). A negative or
@@ -72,6 +83,21 @@ mod tests {
             assert_eq!((view.width, view.height), (640, 360), "{ratio}");
             assert_eq!(view.scale_factor, 1.0);
         }
+    }
+
+    #[test]
+    fn the_ratio_is_capped_only_by_a_real_cap() {
+        assert_eq!(capped_ratio(3.0, Some(2.0)), 2.0);
+        assert_eq!(capped_ratio(1.5, Some(2.0)), 1.5);
+        assert_eq!(capped_ratio(3.0, Some(0.5)), 0.5);
+        assert_eq!(capped_ratio(3.0, None), 3.0);
+        for cap in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(capped_ratio(3.0, Some(cap)), 3.0, "{cap}");
+        }
+        // A capped 3× phone draws a 390 × 844 canvas at 780 × 1688.
+        let view = view_for(390.0, 844.0, capped_ratio(3.0, Some(2.0)));
+        assert_eq!((view.width, view.height), (780, 1688));
+        assert_eq!(view.scale_factor, 2.0);
     }
 
     #[test]

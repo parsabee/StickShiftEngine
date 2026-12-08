@@ -8,6 +8,8 @@
 //! every backend below the render seam decides it the same way and it is tested
 //! without a GPU:
 //!
+//! - [`cull`]: the bounding spheres and frustums that leave out the draws a
+//!   pass cannot see.
 //! - [`lights`]: binning a frame's point and spot lights into screen clusters,
 //!   and the GPU layout the shaders read them from.
 //! - [`shadow`]: fitting the sun's shadow frustum to the camera, and the shadow
@@ -25,6 +27,7 @@
 
 #![deny(missing_docs)]
 
+pub mod cull;
 pub mod deindex;
 pub mod lights;
 pub mod particles;

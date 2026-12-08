@@ -2413,7 +2413,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stickshift-assets"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "gltf",
  "image",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-audio"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "js-sys",
  "kira",
@@ -2432,14 +2432,14 @@ dependencies = [
 
 [[package]]
 name = "stickshift-camera"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "stickshift-math",
 ]
 
 [[package]]
 name = "stickshift-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "libc",
  "objc2 0.5.2",
@@ -2461,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-ecs"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "hecs",
  "rapier3d",
@@ -2470,21 +2470,21 @@ dependencies = [
 
 [[package]]
 name = "stickshift-math"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "glam 0.29.3",
 ]
 
 [[package]]
 name = "stickshift-perf"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "web-time",
 ]
 
 [[package]]
 name = "stickshift-physics"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "rapier3d",
  "stickshift-math",
@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-render"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "block",
  "cocoa",
@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-render-api"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "stickshift-camera",
  "stickshift-math",
@@ -2516,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-render-shared"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "stickshift-math",
  "stickshift-render-api",
@@ -2524,7 +2524,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-render-web"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "image",
  "pollster",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-scene"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "stickshift-ecs",
  "stickshift-math",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-video"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.4",
@@ -2561,7 +2561,7 @@ dependencies = [
 
 [[package]]
 name = "stickshift-web"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "js-sys",
  "stickshift-core",
