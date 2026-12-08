@@ -41,7 +41,7 @@ its loop, world, streaming, physics, audio and rendering.
 
 > [!NOTE]
 > Stick Shift Engine is pre-1.0. The current release is
-> [`v0.4.0`](https://github.com/parsabee/StickShiftEngine/releases/tag/v0.4.0). A game uses the engine from source, as Cargo git dependencies pinned to a release tag (see
+> [`v0.4.1`](https://github.com/parsabee/StickShiftEngine/releases/tag/v0.4.1). A game uses the engine from source, as Cargo git dependencies pinned to a release tag (see
 > [Using the engine in a game](#using-the-engine-in-a-game)). The public API may change between
 > releases (see [CHANGELOG.md](CHANGELOG.md)). The currently supported platforms are macOS
 > (Metal) and the browser (WebAssembly and WebGPU).
@@ -158,8 +158,8 @@ commit, with `rev`); every engine crate names the same one:
 
 ```toml
 [dependencies]
-stickshift-core = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.4.0" }
-stickshift-scene = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.4.0" }
+stickshift-core = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.4.1" }
+stickshift-scene = { git = "https://github.com/parsabee/StickShiftEngine", tag = "v0.4.1" }
 ```
 
 [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) goes from an empty crate to a game the engine

@@ -9,6 +9,51 @@ API**.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-07
+
+### Added
+
+- **`WebConfig::max_pixel_ratio`** caps the device pixels to a CSS pixel that `stickshift-web`
+  draws a page's canvas at. A phone's display may have three to a CSS pixel, and drawing every one
+  costs its GPU dearly. At `Some(2.0)` a 3× display draws at 2× and the browser scales the canvas up
+  the rest of the way; the default, `None`, draws at the display's own ratio, as before. The
+  graphics settings' render scale applies on top. `capped_ratio` is the rule, for a host of its
+  own. It is a new public field, so code that builds a `WebConfig` with a struct literal must now
+  set it (`..WebConfig::default()` does).
+- `scene_draw_count` and `shadow_draw_count` on both renderers: the draws the last frame's scene
+  and shadow passes encoded (see culling, below).
+- `stickshift_render_shared::cull` (also `stickshift_render::cull`): the bounding spheres and
+  frustums culling uses.
+
+### Changed
+
+- **Each pass draws only what it can see.** Both renderers replayed every draw into the shadow pass
+  and again into the scene pass, wherever it was. Now each mesh gets a bounding sphere when it is
+  created, and each draw carries it into the world with its model matrix. The scene pass draws it
+  only if the sphere reaches into the camera's frustum, and the shadow pass only if it reaches into
+  the sun's. The sun's near plane is left out of that test: the shadow pass clamps depth there, so a
+  caster between the sun and the plane still casts. A draw neither pass can see is not recorded at
+  all. Nothing on screen changes: a culled draw would have drawn no pixel, and the golden images
+  and parity scenes are unchanged. In Offramp at night, about 650 draws a frame used to go to both
+  passes. Now the scene pass gets 90 to 520 of them and the shadow pass 380 to 540: from about 3 to
+  4 million vertices a frame down to about 1.5 to 3 million. `FrameStats::draws` still counts every
+  draw the game asked for.
+
+### Fixed
+
+- **The WebGPU renderer frees GPU memory when it lets go of it.** In a browser, wgpu frees a
+  dropped buffer or texture only when JavaScript's garbage collector collects it. That can be long
+  after a phone ran short of memory, because the collector knows nothing of GPU memory. So a game
+  that streams its world in and out held on to every mesh it had made. Now `destroy_mesh` destroys
+  the mesh's buffer, and `destroy_texture` destroys the texture. The renderer also destroys its own
+  resources when it replaces them:
+  - the draw-uniform and overlay buffers when they grow;
+  - the MSAA attachments when the target resizes;
+  - the shadow map when the shadow tier changes.
+
+  One destroyed while a frame is open waits for that frame's submit, since a recorded draw may
+  still use it.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
@@ -935,7 +980,8 @@ workspace version and are not published to crates.io.
   crash WAVs were generated for this project and dedicated CC0 1.0. The HUD font is OFL. See
   `games/playable-demo/README.md`.
 
-[Unreleased]: https://github.com/parsabee/StickShiftEngine/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/parsabee/StickShiftEngine/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/parsabee/StickShiftEngine/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/parsabee/StickShiftEngine/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/parsabee/StickShiftEngine/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/parsabee/StickShiftEngine/compare/v0.2.1...v0.2.2

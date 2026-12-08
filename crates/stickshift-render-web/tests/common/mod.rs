@@ -119,7 +119,7 @@ impl Scene {
     }
 }
 
-fn camera<R: FrameRecorder>(r: &mut R, position: Vec3, target: Vec3) {
+pub fn camera<R: FrameRecorder>(r: &mut R, position: Vec3, target: Vec3) {
     let mut camera = Camera::new(WIDTH as f32 / HEIGHT as f32);
     camera.set_position(position);
     camera.set_target(target);
@@ -403,6 +403,41 @@ fn shadows<R: RenderDevice + FrameRecorder>(r: &mut R) {
         &Transform::from_position_rotation(Vec3::new(0.3, 1.2, 0.0), rotation),
         &MaterialParams::default(),
     );
+    r.submit();
+}
+
+/// A shadowed cube on the ground, as the camera sees it, and with `extras`
+/// two cubes it does not see: one 10 km away, which neither the camera nor
+/// the sun can see, and one under the ground behind the camera, which still
+/// casts into the shadow map (hidden by the ground, so it darkens nothing).
+/// Two draws reach the scene pass either way; the shadow pass draws three
+/// with the extras.
+pub fn out_of_sight<R: RenderDevice + FrameRecorder>(r: &mut R, extras: bool) {
+    let (vertex_color, _) = pipelines(r);
+    let caster = cube(r, [0.8, 0.8, 0.85]);
+    let floor = ground(r, [-4.0, 4.0, -4.0, 4.0], 0.0, [0.75, 0.72, 0.68]);
+    r.set_sun_sky(&SunSky {
+        sun_elevation_deg: 40.0,
+        sun_azimuth_deg: 250.0,
+        ..SunSky::default()
+    });
+    let eye = Vec3::new(1.5, 5.0, 6.0);
+    camera(r, eye, Vec3::ZERO);
+    r.begin_frame();
+    r.set_pipeline(vertex_color);
+    let material = MaterialParams::default();
+    r.draw_mesh(floor, &Transform::identity(), &material);
+    r.draw_mesh(
+        caster,
+        &Transform::from_position(Vec3::new(0.3, 1.2, 0.0)),
+        &material,
+    );
+    if extras {
+        let far = Transform::from_position(Vec3::new(10_000.0, 0.0, 0.0));
+        r.draw_mesh(caster, &far, &material);
+        let behind = Transform::from_position(eye + Vec3::new(0.0, -8.0, 3.0));
+        r.draw_mesh(caster, &behind, &material);
+    }
     r.submit();
 }
 

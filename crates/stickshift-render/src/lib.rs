@@ -108,7 +108,7 @@ pub mod frame_sync;
 
 // The CPU side, shared with every backend (`stickshift-render-shared`), under the
 // paths it had when it lived here.
-pub use stickshift_render_shared::{deindex, lights, particles, registry, shadow, vertex};
+pub use stickshift_render_shared::{cull, deindex, lights, particles, registry, shadow, vertex};
 
 pub use backend::{FrameSkip, MetalRenderer, Readback};
 pub use error::{RenderError, MAX_TEXTURE_DIMENSION};

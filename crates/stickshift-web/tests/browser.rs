@@ -706,6 +706,33 @@ async fn settings_apply_and_persist_in_local_storage() {
 }
 
 #[wasm_bindgen_test]
+async fn the_pixel_ratio_cap_draws_fewer_pixels() {
+    let config = WebConfig {
+        max_pixel_ratio: Some(0.5),
+        ..private_settings("pixel-cap")
+    };
+    let Some((running, seen, _canvas)) = probe(config).await else {
+        return;
+    };
+    frames(2).await;
+    *seen.settings.borrow_mut() = Some(GraphicsSettings {
+        render_scale: RenderScale::Full,
+        ..GraphicsSettings::default()
+    });
+    frames(4).await;
+    let ratio = web_sys::window().unwrap().device_pixel_ratio().min(0.5);
+    assert_eq!(
+        seen.surface.get(),
+        (
+            (160.0 * ratio).round() as u32,
+            (90.0 * ratio).round() as u32
+        ),
+        "at most half a device pixel to a CSS pixel"
+    );
+    running.stop();
+}
+
+#[wasm_bindgen_test]
 async fn a_game_that_exits_stops_its_frames() {
     let Some((running, seen, _canvas)) = probe(private_settings("exit")).await else {
         return;

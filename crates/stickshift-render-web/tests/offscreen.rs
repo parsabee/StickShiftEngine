@@ -9,7 +9,9 @@
 
 mod common;
 
-use common::{cube, offscreen, pixel, Scene, HEIGHT, SCENES, WIDTH};
+use common::{
+    camera, cube, offscreen, out_of_sight, pixel, textured_cube, Scene, HEIGHT, SCENES, WIDTH,
+};
 use stickshift_math::glam::{Mat4, Vec3};
 use stickshift_math::Transform;
 use stickshift_render_api::{
@@ -331,4 +333,86 @@ fn a_draw_matrix_and_a_transform_draw_alike() {
         r.submit();
     }
     assert_eq!(a.read_pixels(), b.read_pixels());
+}
+
+#[test]
+fn each_pass_draws_only_what_it_can_see() {
+    let Some(mut plain) = offscreen() else { return };
+    let Some(mut r) = offscreen() else { return };
+    out_of_sight(&mut plain, false);
+    out_of_sight(&mut r, true);
+    assert_eq!(
+        r.frame_stats().map(|s| s.draws),
+        Some(4),
+        "every draw counts"
+    );
+    assert_eq!(
+        r.scene_draw_count(),
+        2,
+        "the camera sees the floor and cube"
+    );
+    assert_eq!(
+        r.shadow_draw_count(),
+        3,
+        "the sun sees those and the cube behind the camera, not the far one"
+    );
+    assert_eq!(
+        r.read_pixels(),
+        plain.read_pixels(),
+        "what was left out changes no pixel"
+    );
+
+    r.set_render_settings(&RenderSettings {
+        shadows: ShadowQuality::Off,
+        ..RenderSettings::default()
+    });
+    out_of_sight(&mut r, true);
+    assert_eq!((r.scene_draw_count(), r.shadow_draw_count()), (2, 0));
+}
+
+#[test]
+fn what_a_frame_lets_go_of_mid_frame_waits_for_its_submit() {
+    let Some(mut r) = offscreen() else { return };
+    let textured = r.create_pipeline(&PipelineDescriptor::new(PipelineKind::Textured));
+    let mesh = textured_cube(&mut r);
+    let texture = r.create_texture(&TextureData {
+        width: 2,
+        height: 2,
+        rgba8: &[230u8, 20, 20, 255].repeat(4),
+        color_space: ColorSpace::Srgb,
+    });
+    camera(&mut r, Vec3::new(0.0, 0.0, 3.0), Vec3::ZERO);
+    r.begin_frame();
+    r.set_pipeline(textured);
+    r.bind_texture(texture);
+    r.draw_mesh(mesh, &Transform::identity(), &MaterialParams::default());
+    // Freed, and the shadow map replaced, after the draw that uses them:
+    // the frame still draws with them (wgpu would panic on a destroyed one).
+    r.destroy_mesh(mesh);
+    r.destroy_texture(texture);
+    r.set_render_settings(&RenderSettings {
+        shadows: ShadowQuality::Low,
+        ..RenderSettings::default()
+    });
+    r.submit();
+    let pixels = r.read_pixels().expect("an offscreen frame");
+    let [b, g, red, _] = pixel(&pixels, WIDTH / 2, HEIGHT / 2);
+    assert!(red > 2 * g && red > 2 * b, "the red cube: {red} {g} {b}");
+
+    // The next frame cannot draw them; destroyed between frames, a mesh goes
+    // at once.
+    let other = cube(&mut r, [0.1, 0.9, 0.1]);
+    r.destroy_mesh(other);
+    r.begin_frame();
+    r.set_pipeline(textured);
+    r.bind_texture(texture);
+    r.draw_mesh(mesh, &Transform::identity(), &MaterialParams::default());
+    r.submit();
+    assert_eq!(
+        r.frame_stats().map(|s| (s.draws, s.meshes, s.textures)),
+        Some((0, 0, 0))
+    );
+    let pixels = r.read_pixels().expect("an offscreen frame");
+    let [b, _, red, _] = pixel(&pixels, WIDTH / 2, HEIGHT / 2);
+    assert!(b > red, "only sky: {red} {b}");
 }

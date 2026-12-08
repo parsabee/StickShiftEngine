@@ -206,6 +206,7 @@ use stickshift_render_api::{
     MAX_PARTICLES,
 };
 
+use crate::cull::{Frustum, Sphere};
 use crate::deindex::deindex;
 use crate::error::{check_size, rgba8_len, RenderError};
 use crate::frame_sync::FrameSemaphore;
@@ -568,6 +569,9 @@ struct MeshEntry {
     vertex_buffer: Option<metal::Buffer>,
     /// Number of vertices to draw (== index count of the source mesh).
     vertex_count: u64,
+    /// The sphere around the uploaded positions, which culling carries into
+    /// the world with each draw; `None` with no buffer.
+    bounds: Option<Sphere>,
     /// The built-in pipeline whose vertex layout this mesh was packed on
     /// (`Some(true)` textured, `Some(false)` untextured), or `None` if its layout
     /// matches neither, in which case no pipeline can draw it. See
@@ -789,6 +793,8 @@ pub struct MetalRenderer {
     // **sticky** — retained across frames until replaced (the engine pushes it
     // once per frame before the game records) — and defaults to identity.
     view_projection: Mat4,
+    // What `view_projection` sees: draws wholly outside it skip the scene pass.
+    view_frustum: Frustum,
     // The camera's world position, pushed through the seam alongside the matrix
     // so view-dependent specular knows where the eye is. Sticky, and
     // the origin until the first push. Deliberately *not* derived from
@@ -854,6 +860,8 @@ pub struct MetalRenderer {
     // Draws `draw_mesh` refused because the mesh's vertex layout does not match
     // the selected pipeline (or matches no built-in pipeline). Diagnostic/test aid.
     rejected_draws: u64,
+    // The draws the last submitted frame's scene and shadow passes encoded.
+    pass_draws: (u32, u32),
 
     // Per-frame recording state (valid between `begin_frame` and `submit`).
     frame: Option<FrameState>,
@@ -916,6 +924,10 @@ struct DrawRecord {
     vertex_buffer: metal::Buffer,
     /// Vertices to draw.
     vertex_count: u64,
+    /// Whether the camera sees it: the scene pass draws it.
+    in_view: bool,
+    /// Whether it casts into the shadow map: the shadow pass draws it.
+    casts: bool,
     /// The ring buffer (and 256-byte-aligned offset) holding this draw's [`Uniforms`].
     uniforms: (metal::Buffer, u64),
     /// For textured draws: the ring buffer + offset holding its [`MaterialUniforms`].
@@ -1044,6 +1056,9 @@ struct FrameShading {
     /// The view-projection the light block was captured with, which the frame's
     /// point and spot lights are binned against at submit.
     view_projection: Mat4,
+    /// What the shadow pass can draw into the map, from the fitted light
+    /// view-projection.
+    casters: Frustum,
 }
 
 impl MetalRenderer {
@@ -1589,6 +1604,7 @@ impl MetalRenderer {
             // No camera pushed yet; identity until the first `set_view_projection`,
             // and the origin until the first `set_camera_position`.
             view_projection: Mat4::IDENTITY,
+            view_frustum: Frustum::of_view_projection(Mat4::IDENTITY),
             camera_position: Vec3::ZERO,
             uniform_ring,
             ring_draws_per_frame,
@@ -1611,6 +1627,7 @@ impl MetalRenderer {
             // ring, emitter ring and spawn ring. All load-time, off the hot path.
             alloc_count: AtomicU64::new(6),
             rejected_draws: 0,
+            pass_draws: (0, 0),
             frame: None,
             capture_pipeline_state,
             capture_request: None,
@@ -1857,6 +1874,7 @@ impl MetalRenderer {
             return MeshEntry {
                 vertex_buffer: None,
                 vertex_count: 0,
+                bounds: None,
                 textured,
             };
         }
@@ -1869,15 +1887,26 @@ impl MetalRenderer {
             return MeshEntry {
                 vertex_buffer: None,
                 vertex_count: 0,
+                bounds: None,
                 textured,
             };
         }
+        // A mesh with no finite position puts nothing on screen.
+        let Some(bounds) = Sphere::around_positions(&expanded, stride) else {
+            return MeshEntry {
+                vertex_buffer: None,
+                vertex_count: 0,
+                bounds: None,
+                textured,
+            };
+        };
         if expanded.len() as u64 > self.device.max_buffer_length() {
             // A buffer this large cannot be allocated (`newBuffer` would return
             // nil); `try_create_mesh` reports it, the lenient path draws nothing.
             return MeshEntry {
                 vertex_buffer: None,
                 vertex_count: 0,
+                bounds: None,
                 textured,
             };
         }
@@ -1894,6 +1923,7 @@ impl MetalRenderer {
         MeshEntry {
             vertex_buffer: Some(buffer),
             vertex_count: (expanded.len() / stride) as u64,
+            bounds: Some(bounds),
             textured,
         }
     }
@@ -2112,6 +2142,9 @@ impl MetalRenderer {
             casts_shadows: self.render_settings.shadows.casts_shadows(),
             shadow_map: self.shadow_map.clone(),
             view_projection: self.view_projection,
+            casters: Frustum::of_shadow_casters(Mat4::from_cols_array_2d(
+                &self.light.light_view_projection,
+            )),
         };
         if let Some(frame) = &mut self.frame {
             frame.shading = Some(shading);
@@ -2374,7 +2407,7 @@ impl MetalRenderer {
 
         if self.shadows_enabled {
             let mut bound_textured: Option<bool> = None;
-            for draw in &self.draws {
+            for draw in self.draws.iter().filter(|draw| draw.casts) {
                 if bound_textured != Some(draw.textured) {
                     encoder.set_render_pipeline_state(if draw.textured {
                         &self.shadow_textured_pipeline_state
@@ -2471,7 +2504,17 @@ impl MetalRenderer {
         encoder.set_fragment_buffer(5, Some(&self.cluster_ring), lights + CLUSTERS_OFFSET);
         encoder.set_fragment_buffer(6, Some(&self.cluster_ring), lights + INDICES_OFFSET);
         let mut bound_textured: Option<bool> = None;
+        // A textured draw recorded with no texture bound samples whatever the
+        // last draw before it bound, so a culled draw's texture is still
+        // bound, for the next draw drawn.
+        let mut unbound_texture = None;
         for draw in &self.draws {
+            if draw.texture.is_some() {
+                unbound_texture = draw.texture.as_ref();
+            }
+            if !draw.in_view {
+                continue;
+            }
             if bound_textured != Some(draw.textured) {
                 encoder.set_render_pipeline_state(if draw.textured {
                     &self.textured_pipeline_state
@@ -2480,7 +2523,7 @@ impl MetalRenderer {
                 });
                 bound_textured = Some(draw.textured);
             }
-            if let Some(texture) = &draw.texture {
+            if let Some(texture) = unbound_texture.take() {
                 encoder.set_fragment_texture(0, Some(texture));
                 encoder.set_fragment_sampler_state(0, Some(&self.sampler_state));
             }
@@ -2884,6 +2927,12 @@ impl MetalRenderer {
                 self.encode_shadow_pass(&frame, shading);
             }
             self.encode_scene_pass(&frame, shading, lights, &particles);
+            let count = |pass: fn(&DrawRecord) -> bool| {
+                u32::try_from(self.draws.iter().filter(|draw| pass(draw)).count())
+                    .unwrap_or(u32::MAX)
+            };
+            // No draw casts in a frame without shadows.
+            self.pass_draws = (count(|draw| draw.in_view), count(|draw| draw.casts));
 
             // Offscreen: synchronize the Managed color texture so `read_pixels`
             // sees this frame, and copy it into the read-back buffer if one was
@@ -3083,6 +3132,20 @@ impl MetalRenderer {
         self.rejected_draws
     }
 
+    /// The draws the last submitted frame's scene pass encoded: those the
+    /// camera could see. A draw no pass can see is never recorded.
+    #[must_use]
+    pub fn scene_draw_count(&self) -> u32 {
+        self.pass_draws.0
+    }
+
+    /// The draws the last submitted frame's shadow pass encoded: those that
+    /// could cast into the shadow map (none while shadows are off).
+    #[must_use]
+    pub fn shadow_draw_count(&self) -> u32 {
+        self.pass_draws.1
+    }
+
     /// Lights [`add_light`](FrameRecorder::add_light) ignored because they were
     /// not [valid](Light::is_valid). Diagnostic aid.
     #[must_use]
@@ -3176,13 +3239,27 @@ impl MetalRenderer {
             self.rejected_draws += 1;
             return;
         }
-        let Some(vertex_buffer) = entry.vertex_buffer.clone() else {
+        let (Some(vertex_buffer), Some(bounds)) = (&entry.vertex_buffer, entry.bounds) else {
             return;
         };
         let vertex_count = entry.vertex_count;
         if vertex_count == 0 {
             return;
         }
+        self.frame_counts.draws += 1;
+        // Culling: the scene pass draws what the camera sees, the shadow pass
+        // what can cast into the map, and a draw neither can see is left out
+        // here, before it takes a uniform slot.
+        let world = bounds.transformed(model);
+        let in_view = self.view_frustum.sees(&world);
+        let casts = frame
+            .shading
+            .as_ref()
+            .is_some_and(|shading| shading.casts_shadows && shading.casters.sees(&world));
+        if !in_view && !casts {
+            return;
+        }
+        let vertex_buffer = vertex_buffer.clone();
 
         // Per-draw MVP uniform: written into the persistent uniform ring at a
         // rotating, 256-byte-aligned offset — **no `new_buffer*` on the hot
@@ -3227,6 +3304,8 @@ impl MetalRenderer {
         let record = DrawRecord {
             vertex_buffer,
             vertex_count,
+            in_view,
+            casts,
             uniforms: (self.uniform_ring.clone(), uniform_offset),
             material: material_offset.map(|offset| (self.uniform_ring.clone(), offset)),
             textured,
@@ -3237,7 +3316,6 @@ impl MetalRenderer {
             },
         };
         self.draws.push(record);
-        self.frame_counts.draws += 1;
     }
 
     /// Append `quad` to this frame's overlay: the body of
@@ -3477,6 +3555,7 @@ impl FrameRecorder for MetalRenderer {
         // each instance's model transform to form the MVP. Per the seam
         // contract this is pushed once per frame before the first `draw_mesh`.
         self.view_projection = view_proj;
+        self.view_frustum = Frustum::of_view_projection(view_proj);
     }
 
     fn set_camera_position(&mut self, position: Vec3) {
