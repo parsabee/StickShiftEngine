@@ -163,10 +163,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       # Core twice: with its `windowed` runner (winit's web backend), and without it,
-      # as a host that owns its own canvas links it.
+      # as a host that owns its own canvas links it. The performance tool renders
+      # through Metal, so it stays out with the Metal renderer.
       - name: Build for wasm32 (everything but the Metal renderer)
         run: |
-          cargo check --target wasm32-unknown-unknown --workspace --exclude stickshift-render
+          cargo check --target wasm32-unknown-unknown --workspace --exclude stickshift-render --exclude stickshift-bench
           cargo check --target wasm32-unknown-unknown -p stickshift-core --no-default-features
 
       # In a browser the WebGPU renderer must drive the browser's own WebGPU: no
@@ -182,7 +183,7 @@ jobs:
 
       - name: Clippy for wasm32 (deny warnings)
         run: |
-          cargo clippy --target wasm32-unknown-unknown --workspace --exclude stickshift-render -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --workspace --exclude stickshift-render --exclude stickshift-bench -- -D warnings
           cargo clippy --target wasm32-unknown-unknown -p stickshift-core --no-default-features --all-targets -- -D warnings
           cargo clippy --target wasm32-unknown-unknown -p stickshift-web --all-targets -- -D warnings
 

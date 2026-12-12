@@ -9,6 +9,26 @@ API**.
 
 ## [Unreleased]
 
+### Added
+
+- **A performance tool, `stickshift-bench`**, to tell whether a change makes the engine faster or
+  slower. `stickshift-bench run` drives fixed, deterministic scenarios through the engine loop
+  (`drive_frame`) on an offscreen Metal target: the renderer's grids of cubes with shadows, lights
+  and particles, a million-triangle scene, 1,000 physics boxes piling up, 20,000 ECS entities, and
+  a road streamed past at 40 m/s. It writes every measured frame to a JSON file: the whole frame,
+  the fixed updates, physics, the wait for a frame slot, recording, the submit and the GPU, with
+  the draws, lights and entities that frame had, and the machine, power, thermal state and commit
+  it ran on. `stickshift-bench compare` pools two sets of runs and writes a Markdown report for a
+  pull request: medians, 95% intervals from a hierarchical bootstrap and a verdict for every
+  metric, plus warnings when the two sides did different work or ran in different conditions.
+  `scripts/bench-ab.sh` builds `main` and the working tree and runs them alternately. See
+  [BENCHMARKS.md](docs/BENCHMARKS.md).
+
+### Removed
+
+- `stickshift-render`'s renderer benchmark example (`examples/bench.rs`). Its scenes are now
+  `stickshift-bench` scenarios, run through the whole engine loop.
+
 ## [0.4.1] - 2026-12-07
 
 ### Added

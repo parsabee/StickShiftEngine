@@ -183,7 +183,7 @@ Guides and design docs:
 | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Build your own game on the engine |
 | [docs/DESIGN.md](docs/DESIGN.md) | Diagrams: component, UML class and sequence diagrams (Mermaid) of the layers, the render seam, the frame loop, streaming, and asset load |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Intentional constraints, the render seam, and workspace layout |
-| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Renderer CPU and GPU frame times on real hardware, and how to measure them |
+| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Frame times on real hardware, and how to measure whether a change made the engine faster or slower |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Integration, testing and migration discipline |
 | [docs/THREADS_AND_C_API.md](docs/THREADS_AND_C_API.md) | Proposed design: the engine on several threads, and an async C API (`ss_`) for games in any language |
 | [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |

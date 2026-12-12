@@ -2431,6 +2431,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "stickshift-bench"
+version = "0.4.1"
+dependencies = [
+ "objc2 0.5.2",
+ "serde",
+ "serde_json",
+ "stickshift-core",
+ "stickshift-ecs",
+ "stickshift-math",
+ "stickshift-render",
+ "stickshift-render-api",
+ "stickshift-scene",
+]
+
+[[package]]
 name = "stickshift-camera"
 version = "0.4.1"
 dependencies = [

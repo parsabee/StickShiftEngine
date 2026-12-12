@@ -196,9 +196,10 @@ stickshift-engine/
 │   ├── stickshift-core          # app/lifecycle + platform (#[cfg])       (refactor)
 │   ├── stickshift-assets        # glTF + textures                         (new)
 │   ├── stickshift-audio         # kira wrapper: sounds/one-shots/loops    (new)
-│   └── stickshift-video         # movie writer (AVFoundation H.264)       (new)
+│   ├── stickshift-video         # movie writer (AVFoundation H.264)       (new)
+│   └── stickshift-bench         # performance tool: scenarios + compare   (new)
 ├── docs/                   # architecture, design, guides, benchmarks
-└── scripts/                # preflight, doc-anchor check, GIF assembly
+└── scripts/                # preflight, doc-anchor check, GIF assembly, A/B benchmarks
 ```
 
 The Metal shader source lives in `crates/stickshift-render/shaders/`, and its WGSL port for the
