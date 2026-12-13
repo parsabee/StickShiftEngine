@@ -14,6 +14,11 @@
 //!    consecutive frames, so a stretch of slow frames stays together as it
 //!    happened instead of being spread out as if every frame were independent.
 //!
+//! The same resamples also give an interval on the **difference** of the two
+//! medians, in milliseconds. That is the one a verdict uses when the base is
+//! too small for a ratio to mean anything (4 µs → 53 µs is a real 49 µs, but
+//! its ratio's interval is enormous).
+//!
 //! The random numbers come from a fixed seed, so the same files always give the
 //! same report.
 
@@ -59,6 +64,10 @@ pub fn quantile(sorted: &[f64], p: f64) -> f64 {
     let pos = p.clamp(0.0, 1.0) * (sorted.len() - 1) as f64;
     let lo = pos.floor() as usize;
     let hi = pos.ceil() as usize;
+    if sorted[lo] == sorted[hi] {
+        // Also keeps two infinite ratios infinite (∞ − ∞ is NaN).
+        return sorted[lo];
+    }
     sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo as f64)
 }
 
@@ -108,20 +117,26 @@ pub fn summarize(rounds: &[&[f64]]) -> Option<Summary> {
     })
 }
 
-/// How head's median compares to base's: their ratio and its 95% confidence
-/// interval.
+/// How head's median compares to base's: their ratio and their difference,
+/// each with its 95% confidence interval.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Change {
-    /// head median / base median.
+    /// head median / base median; infinite when base's median is 0.
     pub ratio: f64,
-    /// The interval's lower end.
+    /// The ratio interval's lower end.
     pub lo: f64,
-    /// The interval's upper end.
+    /// The ratio interval's upper end.
     pub hi: f64,
+    /// The difference interval's lower end: head median − base median, in the
+    /// samples' unit (milliseconds).
+    pub diff_lo: f64,
+    /// The difference interval's upper end.
+    pub diff_hi: f64,
 }
 
-/// The ratio of head's median to base's, with a 95% hierarchical-bootstrap
-/// interval (see the module docs). Every round on both sides must have frames.
+/// The ratio and the difference of head's median to base's, with 95%
+/// hierarchical-bootstrap intervals (see the module docs). Every round on both
+/// sides must have frames.
 #[must_use]
 pub fn compare_medians(base: &[&[f64]], head: &[&[f64]], seed: u64) -> Option<Change> {
     compare_medians_with(base, head, seed, ITERATIONS)
@@ -144,28 +159,30 @@ pub fn compare_medians_with(
     };
     let base_median = pooled_median(base);
     let head_median = pooled_median(head);
-    if base_median <= 0.0 {
-        return None;
-    }
+    // A base of 0 (an empty update, say) has no ratio, only a difference.
+    let ratio_of = |h: f64, b: f64| if b > 0.0 { h / b } else { f64::INFINITY };
 
     let mut rng = Rng::new(seed);
     let mut buffer = Vec::new();
     let mut ratios = Vec::with_capacity(iterations as usize);
+    let mut diffs = Vec::with_capacity(iterations as usize);
     for _ in 0..iterations {
         let b = resampled_median(base, &mut rng, &mut buffer);
         let h = resampled_median(head, &mut rng, &mut buffer);
-        if b > 0.0 {
-            ratios.push(h / b);
-        }
+        ratios.push(ratio_of(h, b));
+        diffs.push(h - b);
     }
-    if ratios.is_empty() {
+    if iterations == 0 {
         return None;
     }
     ratios.sort_unstable_by(f64::total_cmp);
+    diffs.sort_unstable_by(f64::total_cmp);
     Some(Change {
-        ratio: head_median / base_median,
+        ratio: ratio_of(head_median, base_median),
         lo: quantile(&ratios, 0.025),
         hi: quantile(&ratios, 0.975),
+        diff_lo: quantile(&diffs, 0.025),
+        diff_hi: quantile(&diffs, 0.975),
     })
 }
 
@@ -245,15 +262,29 @@ impl Default for Thresholds {
 }
 
 /// Judge a change between two medians.
+///
+/// When base's median is under the floor, a ratio means nothing (0.004 →
+/// 0.053 ms has a ratio of 13 and an interval as wide as the noise in 4 µs), so
+/// the verdict goes by the difference instead: slower or faster when its
+/// interval leaves out 0 and it is at least `min_change_ms`.
 #[must_use]
 pub fn verdict(base_median: f64, head_median: f64, change: Change, t: Thresholds) -> Verdict {
     if base_median.max(head_median) < t.floor_ms {
         return Verdict::TooSmall;
     }
+    let small = (head_median - base_median).abs() < t.min_change_ms;
+    if base_median < t.floor_ms {
+        // Head is over the floor, so it can only have grown.
+        return if !small && change.diff_lo > 0.0 {
+            Verdict::Slower
+        } else {
+            Verdict::NoChange
+        };
+    }
     if change.hi - change.lo > t.noisy_width {
         return Verdict::Noisy;
     }
-    if (head_median - base_median).abs() < t.min_change_ms {
+    if small {
         return Verdict::NoChange;
     }
     let significant = change.lo > 1.0 || change.hi < 1.0;
@@ -384,40 +415,103 @@ mod tests {
         assert_eq!(one, two);
     }
 
-    #[test]
-    fn verdicts_respect_the_thresholds() {
-        let t = Thresholds::default();
-        let tight = |ratio: f64| Change {
+    /// A change from a base of `base` ms with this ratio interval, and the
+    /// difference interval that goes with it.
+    fn change(base: f64, ratio: f64, lo: f64, hi: f64) -> Change {
+        Change {
             ratio,
-            lo: ratio - 0.005,
-            hi: ratio + 0.005,
-        };
-        // Real but within 2%: no change.
-        assert_eq!(verdict(1.0, 1.01, tight(1.01), t), Verdict::NoChange);
-        assert_eq!(verdict(1.0, 1.03, tight(1.03), t), Verdict::Slower);
-        assert_eq!(verdict(1.0, 0.97, tight(0.97), t), Verdict::Faster);
-        // Large but not distinguishable from no change.
-        let wide = Change {
-            ratio: 1.05,
-            lo: 0.98,
-            hi: 1.12,
-        };
-        assert_eq!(verdict(1.0, 1.05, wide, t), Verdict::NoChange);
-        let very_wide = Change {
-            ratio: 1.3,
-            lo: 1.05,
-            hi: 1.6,
-        };
-        assert_eq!(verdict(1.0, 1.3, very_wide, t), Verdict::Noisy);
-        assert_eq!(verdict(0.001, 0.004, tight(4.0), t), Verdict::TooSmall);
-        // 10% of 12 µs is real but under the 2 µs that counts.
-        assert_eq!(verdict(0.012, 0.0132, tight(1.1), t), Verdict::NoChange);
+            lo,
+            hi,
+            diff_lo: base * (lo - 1.0),
+            diff_hi: base * (hi - 1.0),
+        }
     }
 
     #[test]
-    fn empty_or_zero_inputs_give_no_comparison() {
+    fn verdicts_respect_the_thresholds() {
+        let t = Thresholds::default();
+        let tight = |base: f64, ratio: f64| change(base, ratio, ratio - 0.005, ratio + 0.005);
+        // Real but within 2%: no change.
+        assert_eq!(verdict(1.0, 1.01, tight(1.0, 1.01), t), Verdict::NoChange);
+        assert_eq!(verdict(1.0, 1.03, tight(1.0, 1.03), t), Verdict::Slower);
+        assert_eq!(verdict(1.0, 0.97, tight(1.0, 0.97), t), Verdict::Faster);
+        // Large but not distinguishable from no change.
+        let wide = change(1.0, 1.05, 0.98, 1.12);
+        assert_eq!(verdict(1.0, 1.05, wide, t), Verdict::NoChange);
+        let very_wide = change(1.0, 1.3, 1.05, 1.6);
+        assert_eq!(verdict(1.0, 1.3, very_wide, t), Verdict::Noisy);
+        assert_eq!(
+            verdict(0.001, 0.004, tight(0.001, 4.0), t),
+            Verdict::TooSmall
+        );
+        // 10% of 12 µs is real but under the 2 µs that counts.
+        assert_eq!(
+            verdict(0.012, 0.0132, tight(0.012, 1.1), t),
+            Verdict::NoChange
+        );
+    }
+
+    #[test]
+    fn a_base_under_the_floor_is_judged_by_the_difference() {
+        let t = Thresholds::default();
+        // 4 µs → 53 µs: the ratio's interval is wider than any noisy width, but
+        // the 49 µs difference is clear.
+        let grew = Change {
+            ratio: 13.25,
+            lo: 6.0,
+            hi: 40.0,
+            diff_lo: 0.048,
+            diff_hi: 0.050,
+        };
+        assert_eq!(verdict(0.004, 0.053, grew, t), Verdict::Slower);
+        // From nothing at all.
+        let from_zero = Change {
+            ratio: f64::INFINITY,
+            lo: f64::INFINITY,
+            hi: f64::INFINITY,
+            diff_lo: 0.049,
+            diff_hi: 0.051,
+        };
+        assert_eq!(verdict(0.0, 0.050, from_zero, t), Verdict::Slower);
+        // A difference that may be 0.
+        let unclear = Change {
+            ratio: 2.0,
+            lo: 0.5,
+            hi: 4.0,
+            diff_lo: -0.001,
+            diff_hi: 0.012,
+        };
+        assert_eq!(verdict(0.004, 0.008, unclear, t), Verdict::NoChange);
+        // Clear, but under the 2 µs that counts.
+        let tiny = Change {
+            ratio: 1.4,
+            lo: 1.3,
+            hi: 1.5,
+            diff_lo: 0.0015,
+            diff_hi: 0.0017,
+        };
+        assert_eq!(verdict(0.004, 0.0056, tiny, t), Verdict::NoChange);
+    }
+
+    #[test]
+    fn empty_inputs_give_no_comparison() {
         assert!(compare_medians(&[], &[&[1.0]], 1).is_none());
         assert!(compare_medians(&[&[]], &[&[1.0]], 1).is_none());
-        assert!(compare_medians(&[&[0.0, 0.0]], &[&[1.0]], 1).is_none());
+    }
+
+    #[test]
+    fn a_zero_base_has_an_infinite_ratio_and_a_difference() {
+        let zero = vec![0.0; 100];
+        let head = frames(100, 0.05, 0.001, 7);
+        let c = compare_medians(&[&zero], &[&head], 1).unwrap();
+        assert!(c.ratio.is_infinite() && c.lo.is_infinite() && c.hi.is_infinite());
+        assert!(c.diff_lo > 0.048 && c.diff_hi < 0.052, "{c:?}");
+    }
+
+    #[test]
+    fn quantiles_of_equal_infinities_are_infinite() {
+        let sorted = [1.0, f64::INFINITY, f64::INFINITY];
+        assert_eq!(quantile(&sorted, 0.75), f64::INFINITY);
+        assert_eq!(quantile(&sorted, 0.0), 1.0);
     }
 }

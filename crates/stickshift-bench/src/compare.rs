@@ -312,12 +312,12 @@ fn pct(ratio: f64) -> String {
 
 /// A row's change and interval cells: in percent, or in milliseconds when the
 /// base is too small for a percentage to mean anything (0 → 0.05 ms is not
-/// "+100000%").
+/// "+100000%"). The verdict goes by the same unit.
 fn change_cells(row: &Row, t: Thresholds) -> (String, String) {
     if row.base.median < t.floor_ms {
         (
             format!("{:+.3} ms", row.head.median - row.base.median),
-            "–".into(),
+            format!("{:+.3} … {:+.3} ms", row.change.diff_lo, row.change.diff_hi),
         )
     } else {
         (

@@ -21,8 +21,13 @@ API**.
   it ran on. `stickshift-bench compare` pools two sets of runs and writes a Markdown report for a
   pull request: medians, 95% intervals from a hierarchical bootstrap and a verdict for every
   metric, plus warnings when the two sides did different work or ran in different conditions.
-  `scripts/bench-ab.sh` builds `main` and the working tree and runs them alternately. See
-  [BENCHMARKS.md](docs/BENCHMARKS.md).
+  `scripts/bench-ab.sh` builds `main` and the working tree and runs them alternately.
+  `stickshift-bench summary` pools runs into a results table. See
+  [BENCHMARKS.md](docs/BENCHMARKS.md), which also shows how the tool was checked (a build against
+  itself finds no change; a planted 50 µs slowdown is found, at its size) and the first results:
+  `v0.4.1` on an M3 Max.
+- **A design for a multithreaded engine and an async C API** (prefix `ss_`), in
+  [THREADS_AND_C_API.md](docs/THREADS_AND_C_API.md). Proposed; nothing is built yet.
 
 ### Removed
 

@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use stickshift_bench::compare::{compare, report};
 use stickshift_bench::env::{thermal_state, Environment};
 use stickshift_bench::harness::run_round;
-use stickshift_bench::results::{Metric, RunConfig, RunFile, ScenarioResult, SCHEMA};
+use stickshift_bench::results::{Metric, Round, RunConfig, RunFile, ScenarioResult, SCHEMA};
 use stickshift_bench::scenario::{self, Spec};
 use stickshift_bench::stats::{summarize, Thresholds};
 use stickshift_render::MetalRenderer;
@@ -24,6 +24,7 @@ USAGE:
     stickshift-bench run [--out FILE] [--rounds N] [--frames N] [--warmup N]
                          [--only NAME,NAME...] [--spin-us N]
     stickshift-bench compare --base FILE... --head FILE... [--threshold PERCENT]
+    stickshift-bench summary FILE...
 
 run      Runs every scenario (or --only these) through the engine loop, offscreen,
          and writes every measured frame to FILE (default:
@@ -34,6 +35,8 @@ run      Runs every scenario (or --only these) through the engine loop, offscree
 compare  Pools each side's files by scenario and prints a Markdown report to
          stdout: medians, 95% intervals and a verdict per metric. A change under
          --threshold percent (default 2) counts as none.
+summary  Pools the files by scenario and prints a Markdown table of medians: the
+         results table in docs/BENCHMARKS.md.
 list     Names every scenario and what it exercises.
 
 To compare a branch against main, use scripts/bench-ab.sh.
@@ -50,6 +53,7 @@ fn main() -> ExitCode {
         }
         Some("run") => run(&args[1..]),
         Some("compare") => compare_cmd(&args[1..]),
+        Some("summary") => summary_cmd(&args[1..]),
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             Ok(())
@@ -180,51 +184,114 @@ fn run(args: &[String]) -> Result<(), String> {
         ))
     });
     file.write(&path)?;
-    print_summary(&file);
+    print_summary(std::slice::from_ref(&file))?;
     eprintln!("wrote {}", path.display());
     Ok(())
 }
 
-/// One line per scenario: the medians and tails of the run.
-fn print_summary(file: &RunFile) {
+/// Prints a Markdown table, one line per scenario: the medians and tails of
+/// every round of it in `files`, pooled. Refuses a scenario whose version
+/// differs between the files.
+fn print_summary(files: &[RunFile]) -> Result<(), String> {
+    let mut pooled: Vec<(&str, u32, Vec<&Round>)> = Vec::new();
+    for s in files.iter().flat_map(|f| &f.scenarios) {
+        match pooled.iter_mut().find(|(name, ..)| *name == s.name) {
+            Some((_, version, rounds)) if *version == s.version => rounds.extend(&s.rounds),
+            Some((name, version, _)) => {
+                return Err(format!(
+                    "{name}: the files hold versions {version} and {} of it",
+                    s.version
+                ))
+            }
+            None => pooled.push((&s.name, s.version, s.rounds.iter().collect())),
+        }
+    }
+
+    let floor = Thresholds::default().floor_ms;
+    let ms = |x: f64| {
+        if x < floor {
+            "–".to_owned()
+        } else if x >= 1.0 {
+            format!("{x:.2}")
+        } else {
+            format!("{x:.3}")
+        }
+    };
+    let frames = pooled.first().map_or(0, |(_, _, rounds)| {
+        rounds
+            .iter()
+            .filter_map(|r| r.metrics.get(Metric::Frame.name()))
+            .map(Vec::len)
+            .sum::<usize>()
+    });
     println!(
-        "| Scenario | Frame ms (median / p99) | Update | Physics | Begin | Record | Submit | GPU ms (median) | Draws (scene / shadow) |"
+        "Medians in ms of {} file(s), {} frames of the first scenario; – is under 5 µs.\n",
+        files.len(),
+        thousands(frames as f64)
+    );
+    println!(
+        "| Scenario | Frame (median / p99) | Update | Physics | Begin | Record | Submit | GPU | Draws (scene / shadow) |"
     );
     println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
-    for s in &file.scenarios {
-        let metric = |m: Metric| {
-            let columns: Vec<&[f64]> = s
-                .rounds
+    for (name, _, rounds) in &pooled {
+        let summary = |values: fn(&Round) -> &std::collections::BTreeMap<String, Vec<f64>>,
+                       key: &str| {
+            let columns: Vec<&[f64]> = rounds
                 .iter()
-                .filter_map(|r| r.metrics.get(m.name()).map(Vec::as_slice))
+                .filter_map(|r| values(r).get(key).map(Vec::as_slice))
                 .collect();
             summarize(&columns)
         };
-        let counter = |name: &str| {
-            let columns: Vec<&[f64]> = s
-                .rounds
-                .iter()
-                .filter_map(|r| r.counters.get(name).map(Vec::as_slice))
-                .collect();
-            summarize(&columns).map_or(0.0, |c| c.median)
+        let metric = |m: Metric| summary(|r| &r.metrics, m.name());
+        let med = |m: Metric| metric(m).map_or("–".into(), |x| ms(x.median));
+        let draws = |counter: &str| {
+            summary(|r| &r.counters, counter).map_or("–".into(), |c| thousands(c.median))
         };
-        let med = |m: Metric| metric(m).map_or("–".into(), |x| format!("{:.3}", x.median));
-        let frame = metric(Metric::Frame);
         println!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {:.0} ({:.0} / {:.0}) |",
-            s.name,
-            frame.map_or("–".into(), |f| format!("{:.3} / {:.3}", f.median, f.p99)),
+            "| `{name}` | {} | {} | {} | {} | {} | {} | {} | {} / {} |",
+            metric(Metric::Frame).map_or("–".into(), |f| format!(
+                "{} / {}",
+                ms(f.median),
+                ms(f.p99)
+            )),
             med(Metric::Update),
             med(Metric::Physics),
             med(Metric::Begin),
             med(Metric::Record),
             med(Metric::Submit),
             med(Metric::Gpu),
-            counter("draws"),
-            counter("scene_draws"),
-            counter("shadow_draws"),
+            draws("scene_draws"),
+            draws("shadow_draws"),
         );
     }
+    Ok(())
+}
+
+/// A whole number with thousands separators: 12,000.
+fn thousands(value: f64) -> String {
+    let digits = format!("{:.0}", value.round().abs());
+    let mut out = String::new();
+    if value.round() < 0.0 {
+        out.push('-');
+    }
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn summary_cmd(args: &[String]) -> Result<(), String> {
+    if args.is_empty() {
+        return Err(format!("summary needs results files\n\n{USAGE}"));
+    }
+    let files = args
+        .iter()
+        .map(|p| RunFile::read(&PathBuf::from(p)))
+        .collect::<Result<Vec<_>, _>>()?;
+    print_summary(&files)
 }
 
 fn compare_cmd(args: &[String]) -> Result<(), String> {
@@ -262,4 +329,19 @@ fn compare_cmd(args: &[String]) -> Result<(), String> {
     let comparison = compare(&base, &head, thresholds);
     print!("{}", report(&base, &head, &comparison, thresholds));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::thousands;
+
+    #[test]
+    fn thousands_are_separated() {
+        assert_eq!(thousands(0.0), "0");
+        assert_eq!(thousands(999.4), "999");
+        assert_eq!(thousands(1000.0), "1,000");
+        assert_eq!(thousands(12_000.0), "12,000");
+        assert_eq!(thousands(1_234_567.0), "1,234,567");
+        assert_eq!(thousands(-4969.0), "-4,969");
+    }
 }
