@@ -45,7 +45,7 @@ A scenario bound by the GPU hides changes on the CPU: the CPU already waits for 
 
 ```sh
 cargo run --release -p stickshift-bench -- list
-cargo run --release -p stickshift-bench -- run [--rounds N] [--frames N] [--warmup N] [--only A,B] [--out FILE]
+cargo run --release -p stickshift-bench -- run [--rounds N] [--frames N] [--warmup N] [--only A,B] [--out FILE] [--trace FILE]
 cargo run --release -p stickshift-bench -- compare --base FILE... --head FILE... [--threshold PERCENT]
 cargo run --release -p stickshift-bench -- summary FILE...
 ```
@@ -78,6 +78,15 @@ scenario's own (`triangles`, `bodies`, `entities`, `streamed`, `rebases`).
 GPU time is how long the frame's command buffer took from start to end on the GPU. Consecutive
 frames overlap there, so it can shrink when the CPU submits more slowly, and it can vary with the
 GPU's clock when a scenario leaves the GPU mostly idle.
+
+### Traces
+
+`run --trace FILE` also records a timeline: every span on every thread (each round, and in each
+frame `frame`, `update`, `physics`, `render`, `begin` and `submit`), as a Chrome trace file that
+[Perfetto](https://ui.perfetto.dev) opens. Drag the file onto the page. Spans come from
+`stickshift_perf::trace`; engine code adds one with `let _span = trace::span("name");`, and it
+costs one atomic load while no trace is recording. A traced run spends a little time recording
+each span, so `compare` warns about traced files; measure and trace in separate runs.
 
 ### Scenarios
 

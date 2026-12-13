@@ -235,6 +235,12 @@ fn environment_warnings(base: &[RunFile], head: &[RunFile]) -> Vec<String> {
                 f.config.spin_us
             ));
         }
+        if f.config.traced {
+            warnings.push(format!(
+                "{side} {} recorded a trace (--trace), which adds a little time to every span",
+                f.env.short_commit()
+            ));
+        }
         if f.env.power != "AC Power" {
             warnings.push(format!(
                 "{side} {} ran on {}: plug in, so the system does not trade speed for battery",
@@ -519,6 +525,7 @@ mod tests {
                 width: 64,
                 height: 64,
                 spin_us: 0,
+                traced: false,
             },
             scenarios: vec![ScenarioResult {
                 name: "grid".into(),
@@ -598,11 +605,13 @@ mod tests {
         head.env.profile = "debug".into();
         head.env.model = "Other1,1".into();
         head.config.spin_us = 200;
+        head.config.traced = true;
         head.scenarios[0].rounds[0].thermal = [ThermalState::Nominal, ThermalState::Serious];
         let w = compare(&[base], &[head], Thresholds::default()).warnings;
         assert!(w.iter().any(|w| w.contains("debug build")), "{w:?}");
         assert!(w.iter().any(|w| w.contains("different machines")), "{w:?}");
         assert!(w.iter().any(|w| w.contains("planted slowdown")), "{w:?}");
+        assert!(w.iter().any(|w| w.contains("recorded a trace")), "{w:?}");
         assert!(w.iter().any(|w| w.contains("thermal pressure")), "{w:?}");
     }
 }

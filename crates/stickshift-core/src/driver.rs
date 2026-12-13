@@ -15,7 +15,7 @@
 use std::time::Duration;
 use stickshift_audio::Audio;
 use stickshift_camera::Camera;
-use stickshift_perf::PerfTracker;
+use stickshift_perf::{trace, PerfTracker};
 use stickshift_scene::{Scene, StreamingConfig};
 
 use crate::context::{EngineCtx, Renderer};
@@ -229,6 +229,8 @@ pub fn drive_frame<G: Game>(
     renderer: &mut dyn Renderer,
     elapsed: Duration,
 ) -> u32 {
+    // Trace spans (`stickshift_perf::trace`): nothing unless a trace is on.
+    let _frame = trace::span("frame");
     // A graphics-settings change queued last frame (by the game or a settings
     // UI) lands here, between frames, before any simulation.
     lp.apply_pending_graphics(game, renderer);
@@ -242,6 +244,7 @@ pub fn drive_frame<G: Game>(
     // followed by exactly one physics step so the solver stays in lockstep.
     for _ in 0..steps {
         {
+            let _update = trace::span("update");
             let mut ctx = EngineCtx::new(
                 &mut lp.scene,
                 renderer,
@@ -259,7 +262,10 @@ pub fn drive_frame<G: Game>(
         // `is_key_just_pressed` exactly once.
         lp.input.advance_frame();
         lp.perf.mark_start();
-        lp.scene.step_physics();
+        {
+            let _physics = trace::span("physics");
+            lp.scene.step_physics();
+        }
         lp.perf.mark_physics();
     }
 
@@ -286,6 +292,7 @@ pub fn drive_frame<G: Game>(
     // Exactly one render per frame, carrying the interpolation alpha.
     lp.perf.mark_start();
     {
+        let _render = trace::span("render");
         let alpha = lp.accumulator.alpha();
         let mut ctx = EngineCtx::new(
             &mut lp.scene,
@@ -349,6 +356,27 @@ mod tests {
             drive_frame(&mut lp, &mut game, &mut renderer, per_frame);
         }
         game
+    }
+
+    /// A trace shows each frame, its fixed steps and its render, on the thread
+    /// that ran them: here two frames of two steps each.
+    #[test]
+    fn a_trace_shows_the_frame_and_its_parts() {
+        trace::start();
+        drive_synthetic(Duration::from_secs_f64(2.0 / 60.0), 2);
+        let recorded = trace::stop();
+        let here = std::thread::current();
+        let names: Vec<&str> = recorded
+            .threads()
+            .iter()
+            .find(|t| Some(t.name.as_str()) == here.name())
+            .expect("this thread's spans")
+            .spans
+            .iter()
+            .map(|s| s.name)
+            .collect();
+        let frame = ["frame", "update", "physics", "update", "physics", "render"];
+        assert_eq!(names, [frame, frame].concat());
     }
 
     /// **Framerate independence through the shared loop:** feeding one simulated

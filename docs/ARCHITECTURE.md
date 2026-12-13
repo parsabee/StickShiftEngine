@@ -183,7 +183,8 @@ without the feature and drives a `Session` itself, with no `winit` and no AppKit
 stickshift-engine/
 ├── crates/
 │   ├── stickshift-math          # glam re-export + Transform              (reuse)
-│   ├── stickshift-perf          # profiling / frame timing                (reuse)
+│   ├── stickshift-perf          # profiling / frame timing / traces       (reuse)
+│   ├── stickshift-tasks         # worker pools, Pending<T>, handles       (new)
 │   ├── stickshift-ecs           # hecs wrapper + components               (reuse)
 │   ├── stickshift-physics       # rapier3d wrapper (+ removal API)        (refactor)
 │   ├── stickshift-camera        # camera + controller math                (refactor)

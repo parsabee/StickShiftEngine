@@ -36,6 +36,7 @@ fn config(frames: u32, spin_us: u32) -> RunConfig {
         width: 320,
         height: 180,
         spin_us,
+        traced: false,
     }
 }
 

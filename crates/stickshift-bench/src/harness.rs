@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use stickshift_core::driver::{drive_frame, Loop};
 use stickshift_core::{EngineCtx, Game, FIXED_DT_DURATION};
+use stickshift_perf::trace;
 use stickshift_render::MetalRenderer;
 use stickshift_render_api::RenderDevice;
 
@@ -60,7 +61,10 @@ impl Game for Timed {
         // The harness opens the frame for every scenario, as a game would at the
         // top of its render, and the harness submits it after the loop returns.
         let start = Instant::now();
-        ctx.renderer().begin_frame();
+        {
+            let _begin = trace::span("begin");
+            ctx.renderer().begin_frame();
+        }
         self.begin += start.elapsed();
         self.inner.render(ctx);
     }
@@ -100,6 +104,8 @@ fn wait_idle(renderer: &MetalRenderer) {
 
 /// Run one round of `spec`.
 pub fn run_round(renderer: &mut MetalRenderer, spec: &Spec, config: &RunConfig) -> Round {
+    // In a trace, the round is a span named for its scenario.
+    let _round = trace::span(spec.name);
     wait_idle(renderer);
     let thermal_start = thermal_state();
 
@@ -131,7 +137,10 @@ pub fn run_round(renderer: &mut MetalRenderer, spec: &Spec, config: &RunConfig) 
         let start = Instant::now();
         let steps = drive_frame(&mut lp, &mut game, renderer, FIXED_DT_DURATION);
         let looped = Instant::now();
-        let number = renderer.submit_async();
+        let number = {
+            let _submit = trace::span("submit");
+            renderer.submit_async()
+        };
         let end = Instant::now();
 
         if measured {

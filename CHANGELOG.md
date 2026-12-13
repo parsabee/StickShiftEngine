@@ -27,7 +27,21 @@ API**.
   itself finds no change; a planted 50 µs slowdown is found, at its size) and the first results:
   `v0.4.1` on an M3 Max.
 - **A design for a multithreaded engine and an async C API** (prefix `ss_`), in
-  [THREADS_AND_C_API.md](docs/THREADS_AND_C_API.md). Proposed; nothing is built yet.
+  [THREADS_AND_C_API.md](docs/THREADS_AND_C_API.md). Proposed.
+- **`stickshift-tasks`, the threading foundations** (step 2 of that design). Nothing in the engine
+  uses it yet.
+  - `Tasks`: a frame pool for work the current frame waits for (scoped jobs, chunked loops whose
+    chunks are fixed by index, so a parallel run matches an inline one bit for bit) and a
+    background pool for longer work. Their threads are named and carry macOS QoS classes. An
+    inline mode runs everything on the caller's thread, as the browser will.
+  - `Pending<T>`: a result that arrives later. Poll it, await it, give it a callback, or wait for
+    it. Dropping it cancels the work.
+  - `HandleTable`: 64-bit generational handles (kind, context tag, generation, slot) that any
+    thread can issue, check and destroy, and that are never reissued.
+- **Traces.** `stickshift_perf::trace` records named spans on every thread and writes them in a
+  format [Perfetto](https://ui.perfetto.dev) opens. A span costs one atomic load while no trace
+  is recording. The engine loop marks each frame, update, physics step and render, and
+  `stickshift-bench run --trace FILE` records a run.
 
 ### Removed
 

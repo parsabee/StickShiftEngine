@@ -48,6 +48,10 @@ pub struct RunConfig {
     /// A busy-wait added to every fixed update, in microseconds: a planted
     /// slowdown, for checking that `compare` finds one. 0 in a real run.
     pub spin_us: u32,
+    /// Whether the run recorded a trace (`--trace`), which adds a little time to
+    /// every span. Files from before traces read as `false`.
+    #[serde(default)]
+    pub traced: bool,
 }
 
 /// One scenario's rounds.
@@ -204,6 +208,7 @@ mod tests {
                 width: 64,
                 height: 32,
                 spin_us: 0,
+                traced: true,
             },
             scenarios: vec![ScenarioResult {
                 name: "s".into(),
@@ -219,6 +224,16 @@ mod tests {
         assert_eq!(back.scenarios[0].version, 3);
         assert_eq!(back.scenarios[0].rounds[0].metrics["frame"], vec![1.0, 2.5]);
         assert_eq!(back.scenarios[0].rounds[0].thermal[1], ThermalState::Fair);
+        assert!(back.config.traced);
+    }
+
+    #[test]
+    fn a_file_from_before_traces_reads_as_untraced() {
+        let config: RunConfig = serde_json::from_str(
+            r#"{"warmup":60,"frames":300,"rounds":5,"width":1920,"height":1080,"spin_us":0}"#,
+        )
+        .unwrap();
+        assert!(!config.traced);
     }
 
     #[test]
