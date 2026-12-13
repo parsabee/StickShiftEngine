@@ -16,6 +16,7 @@ members = [
     "crates/stickshift-core",
     "crates/stickshift-web",
     "crates/stickshift-video",
+    "crates/stickshift-bench",
 ]
 
 # Shared package metadata. Individual crates inherit these via `field.workspace = true`.
@@ -67,6 +68,11 @@ stickshift-video = { path = "crates/stickshift-video" }
 # memory (Mach `task_info`), the machine (`sysctl`) and the local time. Already
 # in the build through `winit` and the audio stack.
 libc = "0.2"
+
+# The performance tool's results files (`stickshift-bench`): JSON it writes and
+# reads back. serde_json is already in the build through `gltf`.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 glam = "0.29"
 # glTF import: pure-Rust parser, builds on the Command Line Tools (no

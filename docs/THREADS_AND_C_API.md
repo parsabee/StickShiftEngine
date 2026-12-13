@@ -2,7 +2,7 @@
 
 **Status: proposed** (2026-12-13). Nothing here is built yet. [ARCHITECTURE.md](ARCHITECTURE.md)
 describes the engine as it is today. This document describes where it is going and the steps to
-get there. Each step lands as its own PR with a [benchmark comparison](BENCHMARKS.md)
+get there. Each step lands as its own PR with a [benchmark comparison](BENCHMARKS.md#measuring-a-change)
 in its description.
 
 ## 1. Why

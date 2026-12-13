@@ -1,0 +1,24 @@
+[package]
+name = "stickshift-bench"
+description = "The Stick Shift Engine performance tool: runs fixed scenarios through the engine loop, records every frame, and compares runs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+# A macOS tool: it renders through the Metal backend. The wasm32 CI job excludes it.
+[dependencies]
+stickshift-core.workspace = true
+stickshift-render.workspace = true
+stickshift-render-api.workspace = true
+stickshift-math.workspace = true
+stickshift-ecs.workspace = true
+stickshift-scene.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# NSProcessInfo's thermal state and Low Power Mode, for the run's environment.
+objc2.workspace = true
