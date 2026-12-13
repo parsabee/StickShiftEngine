@@ -37,6 +37,13 @@
 //! tests inject a [`MockClock`] so the rolling-average math is deterministic.
 //! See the [`clock`] module.
 //!
+//! # Traces
+//!
+//! [`trace`] records named spans on every thread and writes them in a format
+//! [Perfetto](https://ui.perfetto.dev) opens, to see where a frame's time went
+//! when several threads share it. Off unless started; a span then costs one
+//! atomic load.
+//!
 //! # `perf-hud` feature
 //!
 //! Timing and averaging are *always* compiled. Only human-readable stdout
@@ -48,6 +55,7 @@
 #![deny(missing_docs)]
 
 pub mod clock;
+pub mod trace;
 
 use std::collections::VecDeque;
 use std::time::Duration;

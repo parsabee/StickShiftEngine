@@ -1,0 +1,23 @@
+[package]
+name = "stickshift-tasks"
+description = "Worker pools, async results and thread-safe handles for Stick Shift Engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+# A span per background job in a trace.
+stickshift-perf.workspace = true
+
+# The pools. Not on wasm32: there every job runs inline, on the caller's thread.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon.workspace = true
+
+# Thread priorities (QoS classes) and the core counts (`sysctl`) on macOS.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+libc.workspace = true

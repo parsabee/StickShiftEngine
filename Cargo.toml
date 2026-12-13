@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/stickshift-math",
     "crates/stickshift-perf",
+    "crates/stickshift-tasks",
     "crates/stickshift-ecs",
     "crates/stickshift-physics",
     "crates/stickshift-camera",
@@ -47,6 +48,7 @@ publish = false
 # same local copy without repeating the relative path.
 stickshift-math = { path = "crates/stickshift-math" }
 stickshift-perf = { path = "crates/stickshift-perf" }
+stickshift-tasks = { path = "crates/stickshift-tasks" }
 stickshift-ecs = { path = "crates/stickshift-ecs" }
 stickshift-physics = { path = "crates/stickshift-physics" }
 stickshift-camera = { path = "crates/stickshift-camera" }
@@ -126,7 +128,11 @@ web-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 hecs = "0.10"
-winit = { version = "0.30", features = ["rwh_06"] }
+# The engine's worker pools (`stickshift-tasks`): scoped jobs, chunked loops and
+# background jobs on work-stealing thread pools. Its crossbeam dependencies are
+# already in the build. Native only: wasm32 runs every job inline.
+rayon = "1.12"
+winit ={ version = "0.30", features = ["rwh_06"] }
 metal = "0.29"
 # The WebGPU backend (`stickshift-render-web`): WebGPU in a browser, and Metal
 # natively so its tests run on a Mac. Only the backends and the shader language

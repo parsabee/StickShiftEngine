@@ -155,9 +155,9 @@ calls are thread-safe and can run on the background pool.
 
 ## 7. Handles, states and async work
 
-**Handles** keep the old C API's design. A handle is a `uint64_t` holding its kind, the issuing
-context's tag (12 bits), a slot (24 bits) and a generation (24 bits). 0 is the null handle. A
-handle is never reissued: a slot whose generation would wrap is retired. Using another context's
+**Handles** keep the old C API's design. A handle is a `uint64_t` holding its kind (6 bits), the
+issuing context's tag (10 bits), a generation (24 bits) and a slot (24 bits). 0 is the null
+handle. A handle is never reissued: a slot whose generation would wrap is retired. Using another context's
 handle, or a destroyed one, returns `SS_ERROR_INVALID_HANDLE`. The same table type backs Rust's
 `MeshHandle` and the others, so both front ends share one implementation.
 

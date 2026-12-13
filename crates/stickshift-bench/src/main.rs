@@ -14,6 +14,7 @@ use stickshift_bench::harness::run_round;
 use stickshift_bench::results::{Metric, Round, RunConfig, RunFile, ScenarioResult, SCHEMA};
 use stickshift_bench::scenario::{self, Spec};
 use stickshift_bench::stats::{summarize, Thresholds};
+use stickshift_perf::trace;
 use stickshift_render::MetalRenderer;
 
 const USAGE: &str = "\
@@ -22,7 +23,7 @@ stickshift-bench: run the engine's performance scenarios and compare runs
 USAGE:
     stickshift-bench list
     stickshift-bench run [--out FILE] [--rounds N] [--frames N] [--warmup N]
-                         [--only NAME,NAME...] [--spin-us N]
+                         [--only NAME,NAME...] [--spin-us N] [--trace FILE]
     stickshift-bench compare --base FILE... --head FILE... [--threshold PERCENT]
     stickshift-bench summary FILE...
 
@@ -31,7 +32,9 @@ run      Runs every scenario (or --only these) through the engine loop, offscree
          target/bench/<commit>-<time>.json). Rounds are interleaved: round 1 of
          every scenario, then round 2, and so on. Defaults: 5 rounds of 60 warm-up
          and 300 measured frames. --spin-us plants a busy-wait in every update,
-         to check that compare finds a slowdown. Build with --release.
+         to check that compare finds a slowdown. --trace also writes every span
+         on every thread to FILE, for ui.perfetto.dev; it adds a little time to
+         each span, so compare warns about a traced run. Build with --release.
 compare  Pools each side's files by scenario and prints a Markdown report to
          stdout: medians, 95% intervals and a verdict per metric. A change under
          --threshold percent (default 2) counts as none.
@@ -92,8 +95,10 @@ fn run(args: &[String]) -> Result<(), String> {
         width: 1920,
         height: 1080,
         spin_us: 0,
+        traced: false,
     };
     let mut out = None;
+    let mut trace_out = None;
     let mut only: Option<Vec<String>> = None;
     let mut i = 0;
     while i < args.len() {
@@ -103,6 +108,7 @@ fn run(args: &[String]) -> Result<(), String> {
             "--frames" => config.frames = number(args, &mut i)?.max(1),
             "--warmup" => config.warmup = number(args, &mut i)?,
             "--spin-us" => config.spin_us = number(args, &mut i)?,
+            "--trace" => trace_out = Some(PathBuf::from(value(args, &mut i)?)),
             "--only" => {
                 only = Some(value(args, &mut i)?.split(',').map(str::to_owned).collect());
             }
@@ -151,6 +157,10 @@ fn run(args: &[String]) -> Result<(), String> {
             rounds: Vec::new(),
         })
         .collect();
+    config.traced = trace_out.is_some();
+    if config.traced {
+        trace::start();
+    }
     for round in 0..config.rounds {
         for (spec, result) in specs.iter().zip(&mut results) {
             let r = run_round(&mut renderer, spec, &config);
@@ -169,6 +179,17 @@ fn run(args: &[String]) -> Result<(), String> {
         }
     }
     env.thermal_end = thermal_state();
+    if let Some(path) = &trace_out {
+        let recorded = trace::stop();
+        recorded
+            .write_chrome_json(path)
+            .map_err(|e| format!("could not write the trace to {}: {e}", path.display()))?;
+        eprintln!(
+            "wrote a trace of {} spans to {} (open it in ui.perfetto.dev)",
+            recorded.span_count(),
+            path.display()
+        );
+    }
 
     let file = RunFile {
         schema: SCHEMA,
