@@ -27,7 +27,7 @@ API**.
   itself finds no change; a planted 50 µs slowdown is found, at its size) and the first results:
   `v0.4.1` on an M3 Max.
 - **A design for a multithreaded engine and an async C API** (prefix `ss_`), in
-  [THREADS_AND_C_API.md](docs/THREADS_AND_C_API.md). Proposed.
+  [THREADS_AND_C_API.md](docs/THREADS_AND_C_API.md). In progress: steps 0 to 3 are below.
 - **`stickshift-tasks`, the threading foundations** (step 2 of that design). Nothing in the engine
   uses it yet.
   - `Tasks`: a frame pool for work the current frame waits for (scoped jobs, chunked loops whose
@@ -42,6 +42,23 @@ API**.
   format [Perfetto](https://ui.perfetto.dev) opens. A span costs one atomic load while no trace
   is recording. The engine loop marks each frame, update, physics step and render, and
   `stickshift-bench run --trace FILE` records a run.
+- **`VideoThread`** in `stickshift-video`: a `VideoWriter` on a thread of its own (`ss-video`).
+  Handing it a frame never waits; a frame that finds its three-frame queue full is dropped and
+  counted, and each frame's pixel buffer comes back once written.
+- **`FrameRecorder::recycle_capture_buffer`**: give a captured frame's pixels back so the next
+  capture copies into them. The Metal and null renderers reuse them; the default drops them.
+- **`stickshift_tasks::set_current_thread_priority`** and `Priority`, for threads the engine starts
+  itself.
+- **`recording_cost`**, a `stickshift-bench` example that measures what a recording costs the
+  game's thread.
+
+### Changed
+
+- **`Session` is `Send`** (step 3 of the threading design), checked at compile time. A recording's
+  movie is written on its own thread, so the game's thread no longer waits for the encoder (up to
+  8 ms a frame before) or copies frames into it, and a recording reuses a handful of pixel buffers
+  instead of allocating a frame's worth of memory per frame. A session can move to another thread
+  mid-recording.
 
 ### Removed
 

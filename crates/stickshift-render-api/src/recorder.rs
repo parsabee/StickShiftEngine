@@ -294,6 +294,14 @@ pub trait FrameRecorder {
     fn finish_captures(&mut self) -> Vec<CapturedFrame> {
         self.take_captured_frames()
     }
+
+    /// Give back a captured frame's pixels ([`CapturedFrame::bgra8`]) once
+    /// they have been used, so a later capture copies into that memory instead
+    /// of allocating its own. A recording hands each buffer back after its
+    /// movie writer is done with it. The default drops it.
+    fn recycle_capture_buffer(&mut self, bgra8: Vec<u8>) {
+        drop(bgra8);
+    }
 }
 
 /// A frame read back from the renderer for recording

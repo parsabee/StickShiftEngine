@@ -227,6 +227,11 @@ pub struct NullRenderer {
     capture: Option<(u32, u32, f64)>,
     /// Captures made at submit and not yet taken.
     captured: Vec<CapturedFrame>,
+    /// Buffers given back ([`recycle_capture_buffer`](FrameRecorder::recycle_capture_buffer))
+    /// for the next captures.
+    capture_spares: Vec<Vec<u8>>,
+    /// Captures made into a buffer given back.
+    reused_capture_buffers: u32,
 
     // --- particle bookkeeping (ParticleSystem side) ---
     next_emitter: u32,
@@ -363,6 +368,14 @@ impl NullRenderer {
     #[must_use]
     pub fn frame_open(&self) -> bool {
         self.frame_open
+    }
+
+    /// How many captures were made into a buffer given back with
+    /// [`recycle_capture_buffer`](FrameRecorder::recycle_capture_buffer)
+    /// rather than a new one.
+    #[must_use]
+    pub fn reused_capture_buffers(&self) -> u32 {
+        self.reused_capture_buffers
     }
 
     /// The most recent view-projection matrix recorded via
@@ -715,7 +728,18 @@ impl FrameRecorder for NullRenderer {
         if let Some((width, height, time)) = self.capture.take() {
             let shade = (self.frames_submitted % 256) as u8;
             let pixel = [shade, shade, shade, 255];
-            let bgra8 = pixel.repeat(width as usize * height as usize);
+            let pixels = width as usize * height as usize;
+            let mut bgra8 = match self.capture_spares.pop() {
+                Some(spare) => {
+                    self.reused_capture_buffers += 1;
+                    spare
+                }
+                None => Vec::with_capacity(pixels * 4),
+            };
+            bgra8.clear();
+            for _ in 0..pixels {
+                bgra8.extend_from_slice(&pixel);
+            }
             self.captured.push(CapturedFrame {
                 width,
                 height,
@@ -735,6 +759,13 @@ impl FrameRecorder for NullRenderer {
 
     fn take_captured_frames(&mut self) -> Vec<CapturedFrame> {
         std::mem::take(&mut self.captured)
+    }
+
+    fn recycle_capture_buffer(&mut self, bgra8: Vec<u8>) {
+        // As many as a recording keeps in flight; more would only hold memory.
+        if self.capture_spares.len() < 8 {
+            self.capture_spares.push(bgra8);
+        }
     }
 }
 

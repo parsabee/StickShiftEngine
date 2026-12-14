@@ -193,6 +193,31 @@ Run `scripts/bench-ab.sh --base HEAD` on another machine, plugged in. If its rep
 change, `stickshift-bench summary target/bench/ab-<time>/*.json` prints the table for all eight
 runs. Add a section with the report's machine line, the OS, the engine version and the table.
 
+### What a recording costs
+
+The scenarios do not record. `stickshift-bench`'s `recording_cost` example does: it runs a
+1920 × 1080 offscreen frame through a `Session` at 60 frames a second, with and without a 720p
+recording of every frame, and prints each frame's time on the game's thread.
+
+```sh
+cargo run --release -p stickshift-bench --example recording_cost            # 600 frames a run
+cargo run --release -p stickshift-bench --example recording_cost -- 300 t.json  # and a trace
+```
+
+On the M3 Max (December 2026, AC power, two processes each, alternating), what a recording adds
+to the game's thread, frame by frame:
+
+| | Median | p99 |
+|---|---:|---:|
+| Before step 3 (`abbecca`): the encoder on the game's thread | 1.02 / 1.06 ms | 2.04 / 0.95 ms |
+| Step 3: the encoder on `ss-video` | 0.48 / 0.47 ms | 1.03 / 1.24 ms |
+
+Half the cost left the game's thread: a trace shows `ss-video` spending a median 0.51 ms on each
+frame. What is left is the capture itself (scaling the frame on the GPU and copying it out of the
+read-back buffer). The first recording in a process now drops about four frames near its start:
+AVFoundation takes about 0.1 s to start its first encoder (7 ms after that), which the game's thread
+used to wait for.
+
 ## Earlier results: the renderer example
 
 Before `stickshift-bench`, a renderer-only example (`examples/bench.rs` in `stickshift-render`,

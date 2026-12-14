@@ -6,21 +6,26 @@
 //!
 //! A recording asks the renderer, before each frame that is due, to capture the
 //! frame it is about to present ([`FrameRecorder::capture_frame`]), and after
-//! the frame writes whatever captures the GPU has finished to an H.264 movie
-//! ([`VideoWriter`]). Nothing waits on the GPU or the encoder while the game
-//! runs: a frame whose capture slot or encoder is not ready is skipped, and the
-//! movie's frames carry the times they were shown, so it plays at the game's
-//! own pace. When the recording stops, the captures still on the GPU are
-//! waited for and the movie is finished ([`Session::finish_recording`]).
+//! the frame hands whatever captures the GPU has finished to an H.264 movie
+//! written on a thread of its own ([`VideoThread`]). Nothing waits on the GPU
+//! or the encoder while the game runs: a frame whose capture slot is busy, or
+//! that finds the writer's queue full, is skipped, and the movie's frames
+//! carry the times they were shown, so it plays at the game's own pace. Each
+//! frame's pixel buffer goes back to the renderer once written
+//! ([`FrameRecorder::recycle_capture_buffer`]), so a recording does not
+//! allocate a frame's worth of memory per frame. When the recording stops,
+//! the captures still on the GPU are waited for and the movie is finished
+//! ([`Session::finish_recording`]).
 //!
 //! [`FrameRecorder::capture_frame`]: stickshift_render_api::FrameRecorder::capture_frame
+//! [`FrameRecorder::recycle_capture_buffer`]: stickshift_render_api::FrameRecorder::recycle_capture_buffer
 //! [`Session::finish_recording`]: crate::Session::finish_recording
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use stickshift_render_api::CapturedFrame;
-use stickshift_video::VideoWriter;
+use stickshift_video::VideoThread;
 pub use stickshift_video::{VideoError, VideoSummary};
 
 use crate::context::Renderer;
@@ -74,7 +79,7 @@ pub(crate) struct Recorder {
     /// The movie's size, fixed by the view's shape at the first frame taken.
     size: Option<(u32, u32)>,
     /// The movie, from the first frame captured.
-    writer: Option<VideoWriter>,
+    writer: Option<VideoThread>,
     /// Why it stopped, if it failed.
     failed: Option<VideoError>,
     /// Seconds since the recording started: the time of the frame shown now.
@@ -129,31 +134,42 @@ impl Recorder {
         taken
     }
 
-    /// After a frame: write every capture the GPU has finished.
+    /// After a frame: hand every capture the GPU has finished to the movie,
+    /// and give the renderer back the buffers the movie is done with.
     pub(crate) fn after_frame(&mut self, renderer: &mut dyn Renderer) {
         let frames = renderer.take_captured_frames();
-        self.write(frames);
+        self.write(frames, false);
+        if let Some(writer) = &mut self.writer {
+            while let Some(spare) = writer.take_spare() {
+                renderer.recycle_capture_buffer(spare);
+            }
+        }
     }
 
-    /// Write `frames` to the movie, starting it at the first.
-    fn write(&mut self, frames: Vec<CapturedFrame>) {
+    /// Hand `frames` to the movie, starting it at the first. While the game
+    /// runs a frame the writer has no room for is dropped; at the `last`
+    /// frames of a recording it is waited for.
+    fn write(&mut self, frames: Vec<CapturedFrame>, last: bool) {
         for frame in frames {
             if self.failed.is_some() {
                 return;
             }
             let writer = match &mut self.writer {
                 Some(writer) => writer,
-                None => {
-                    match VideoWriter::create(&self.recording.path, frame.width, frame.height) {
-                        Ok(writer) => self.writer.insert(writer),
-                        Err(e) => {
-                            self.failed = Some(e);
-                            return;
-                        }
+                None => match VideoThread::spawn(&self.recording.path, frame.width, frame.height) {
+                    Ok(writer) => self.writer.insert(writer),
+                    Err(e) => {
+                        self.failed = Some(e);
+                        return;
                     }
-                }
+                },
             };
-            if let Err(e) = writer.append(&frame.bgra8, frame.time) {
+            let sent = if last {
+                writer.send(frame.bgra8, frame.time)
+            } else {
+                writer.try_send(frame.bgra8, frame.time).map(drop)
+            };
+            if let Err(e) = sent {
                 self.failed = Some(e);
             }
         }
@@ -166,13 +182,17 @@ impl Recorder {
         renderer: &mut dyn Renderer,
     ) -> Result<VideoSummary, VideoError> {
         let frames = renderer.finish_captures();
-        self.write(frames);
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        match self.writer {
-            Some(writer) => writer.finish(),
-            None => Err(VideoError::Finish("no frame was captured".into())),
+        self.write(frames, true);
+        match (self.failed, self.writer) {
+            (Some(e), writer) => {
+                // The thread still owns the file: let it close before saying why.
+                if let Some(writer) = writer {
+                    let _ = writer.finish();
+                }
+                Err(e)
+            }
+            (None, Some(writer)) => writer.finish(),
+            (None, None) => Err(VideoError::Finish("no frame was captured".into())),
         }
     }
 }
@@ -224,19 +244,57 @@ mod tests {
         assert!(session.recording().is_none(), "stopped");
         // 480 high, as wide as the 16:10 view.
         assert_eq!((movie.width, movie.height), (768, 480));
-        // Every other frame taken: about 60 handed to the encoder. This loop
-        // shows them far faster than real time, and a frame the encoder is not
-        // ready for in time is dropped, never waited for, so how many it writes
-        // is the machine's pace (a CI runner's encoder, with no media engine,
-        // writes only a few): some, and no longer than was shown.
+        // Every other frame taken: about 60 handed to the writer. This loop
+        // shows them far faster than real time, and a frame the writer's queue
+        // or the encoder has no room for is dropped, never waited for, so how
+        // many it writes is the machine's pace (a CI runner's encoder, with no
+        // media engine, writes only a few): some, and no longer than was shown.
         assert!(
             (59..=61).contains(&(movie.frames + movie.dropped)),
             "{movie:?}"
         );
         assert!(movie.frames >= 1, "{movie:?}");
         assert!(movie.seconds <= 2.0, "{}", movie.seconds);
+        // Buffers came back from the writer (or were refused by its queue)
+        // and later frames were captured into them.
+        assert!(renderer.reused_capture_buffers() > 0);
         let bytes = std::fs::read(&path).expect("the movie");
         assert_eq!(&bytes[4..8], b"ftyp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_moves_to_another_thread_mid_recording() {
+        let dir = std::env::temp_dir().join(format!("stickshift-move-{}", std::process::id()));
+        let path = dir.join("moved.mp4");
+        let (mut game, mut renderer) = (Presents, NullRenderer::new());
+        let mut session = Session::new(Loop::new(), None, false);
+        let _ = session.resume(View::new(1280, 720, 1.0), &mut game, &mut renderer);
+        let mut recording = Recording::new(&path, 240);
+        recording.fps = 30;
+        session.record(recording);
+        let tick = Clock::Elapsed(Duration::from_micros(16_667));
+        // A second here, then a second on another thread, and the movie
+        // finished there.
+        for _ in 0..60 {
+            let _ = session.frame(tick, &mut game, &mut renderer);
+        }
+        let movie = std::thread::spawn(move || {
+            for _ in 0..60 {
+                let _ = session.frame(tick, &mut game, &mut renderer);
+            }
+            session.finish_recording(&mut renderer)
+        })
+        .join()
+        .expect("the other thread")
+        .expect("recording")
+        .expect("a movie");
+        assert_eq!((movie.width, movie.height), (426, 240));
+        assert!(
+            (59..=61).contains(&(movie.frames + movie.dropped)),
+            "{movie:?}"
+        );
+        assert!(movie.frames >= 1, "{movie:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

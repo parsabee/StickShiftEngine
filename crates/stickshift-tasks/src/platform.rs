@@ -57,10 +57,10 @@ fn sysctl_usize(name: &std::ffi::CStr) -> Option<usize> {
     (status == 0 && value > 0).then_some(value as usize)
 }
 
-/// What a pool thread is for.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+/// What a thread is for: the pools' threads, and the engine's own threads
+/// (the video writer's, say) through [`set_current_thread_priority`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Priority {
+pub enum Priority {
     /// Work the current frame waits for.
     Frame,
     /// Work that may take several frames.
@@ -68,9 +68,9 @@ pub(crate) enum Priority {
 }
 
 /// Tells the scheduler what the calling thread is for. On macOS that is its
-/// quality-of-service class; elsewhere it does nothing yet.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn set_current_thread_priority(priority: Priority) {
+/// quality-of-service class (user-interactive for [`Priority::Frame`], utility
+/// for [`Priority::Background`]); elsewhere it does nothing yet.
+pub fn set_current_thread_priority(priority: Priority) {
     #[cfg(target_vendor = "apple")]
     {
         let class = match priority {

@@ -32,11 +32,25 @@
 //! A movie is only playable once it is finished: [`VideoWriter::finish`] waits
 //! for the encoder to write out what it holds and close the file. A writer
 //! dropped without finishing leaves an unplayable file behind.
+//!
+//! # A thread of its own
+//!
+//! A [`VideoWriter`] stays on the thread that made it (AVFoundation's objects
+//! are not `Send`), and appending a frame copies it and may wait for the
+//! encoder. [`VideoThread`] runs one on a thread of its own instead: frames
+//! reach it through a short queue, handing one over never waits, and the
+//! pixel buffers come back once written so the next frames can reuse them. It
+//! is `Send`, so whatever owns it can move between threads; this is what
+//! `stickshift-core`'s recordings use.
 #![deny(missing_docs)]
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+mod thread;
+
+pub use thread::{VideoThread, QUEUE_FRAMES};
 
 /// How long [`VideoWriter::append`] waits for the encoder to be ready for a
 /// frame before dropping it.
@@ -152,9 +166,7 @@ impl VideoWriter {
     /// [`VideoError::Unsupported`] off Apple platforms, and
     /// [`VideoError::Create`] if the file or the encoder cannot be started.
     pub fn create(path: impl AsRef<Path>, width: u32, height: u32) -> Result<Self, VideoError> {
-        if width < 16 || height < 16 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
-            return Err(VideoError::BadSize { width, height });
-        }
+        check_size(width, height)?;
         let path = path.as_ref().to_path_buf();
         let absolute = if path.is_absolute() {
             path.clone()
@@ -258,6 +270,15 @@ impl VideoWriter {
             seconds: ticks as f64 / f64::from(TIMESCALE),
         })
     }
+}
+
+/// Whether an H.264 encoder takes a movie `width` × `height`: each side even
+/// and at least 16.
+fn check_size(width: u32, height: u32) -> Result<(), VideoError> {
+    if width < 16 || height < 16 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+        return Err(VideoError::BadSize { width, height });
+    }
+    Ok(())
 }
 
 /// The average bit rate a movie `width` × `height` is encoded at: a tenth of a

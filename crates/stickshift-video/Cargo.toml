@@ -10,6 +10,11 @@ repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
 
+# `VideoThread`: its thread's priority, and its spans in a trace.
+[dependencies]
+stickshift-perf.workspace = true
+stickshift-tasks.workspace = true
+
 # AVFoundation's movie writer, through the objc2 0.6 generation of the framework
 # bindings: the first to bind CoreMedia (`CMTime`) and CoreVideo (pixel buffers),
 # which writing frames needs. It is the generation the audio stack already

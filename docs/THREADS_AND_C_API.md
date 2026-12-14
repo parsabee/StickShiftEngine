@@ -1,18 +1,18 @@
 # Threads and the C API: design
 
-**Status: proposed** (2026-12-13). Nothing here is built yet. [ARCHITECTURE.md](ARCHITECTURE.md)
-describes the engine as it is today. This document describes where it is going and the steps to
-get there. Each step lands as its own PR with a [benchmark comparison](BENCHMARKS.md#measuring-a-change)
-in its description.
+**Status: in progress** (2026-12-13). Steps 0 to 3 are built (§14); the rest is not yet.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the engine as it is today. This document describes
+where it is going and the steps to get there. Each step lands as its own PR with a
+[benchmark comparison](BENCHMARKS.md#measuring-a-change) in its description.
 
 ## 1. Why
 
 The engine runs on one thread. Input, the fixed updates, physics, recording draws and encoding
-them for the GPU all happen there, one after another (§3a of ARCHITECTURE.md: "Nothing in the
-engine owns a thread"). Only Metal's completion handlers, the audio device and AVFoundation run
-elsewhere. An M3 Max has 16 cores, and the games this engine is for need them: open worlds with
-interiors you can enter, animated characters, a local language model, and a film-look
-post-process at the end of every frame.
+them for the GPU all happen there, one after another (§3a of ARCHITECTURE.md). Only Metal's
+completion handlers, the audio device and a recording's movie writer run elsewhere. An M3 Max has
+16 cores, and the games this engine is for need them: open worlds with interiors you can enter,
+animated characters, a local language model, and an upscaler and post effects at the end of every
+frame.
 
 The engine also needs to be usable from other languages. A game written in C, C++, Zig, Python or
 anything else that can call C should get everything a Rust game gets, and it should not lose
@@ -379,17 +379,17 @@ Success, step by step:
 
 | Step | What | Done when |
 |---|---|---|
-| 0 | `stickshift-bench`, the performance tool | Its own PR (in review) |
-| 1 | This document | Merged |
-| 2 | **Foundations.** A `stickshift-tasks` crate: the frame pool, the background pool and the inline executor. `Pending<T>`. Thread-safe generational handle tables. `stickshift-perf` writes per-thread spans to a Perfetto trace. | Nothing behaves differently; the bench says no change; a trace opens in Perfetto |
-| 3 | **`Session` becomes `Send`.** The video writer moves to a thread of its own, and frames reach it through a channel that recycles pixel buffers. | Recording tests pass; `Session: Send` is a compile-time check |
+| 0 | `stickshift-bench`, the performance tool | Merged (#138) |
+| 1 | This document | Merged (#137) |
+| 2 | **Foundations.** A `stickshift-tasks` crate: the frame pool, the background pool and the inline executor. `Pending<T>`. Thread-safe generational handle tables. `stickshift-perf` writes per-thread spans to a Perfetto trace. | Merged (#139): nothing behaves differently; the bench says no change; a trace opens in Perfetto |
+| 3 | **`Session` becomes `Send`.** The video writer moves to a thread of its own, and frames reach it through a channel that recycles pixel buffers. | Recording tests pass; `Session: Send` is a compile-time check; recording costs the game's thread less (the `recording_cost` example) |
 | 4 | **Async resources.** Create calls return a handle at once; uploads and pipeline compiles run on the background pool. States, events, the wake-up descriptor. Draws of pending resources are skipped and counted. Model loading becomes a task. | Every resource test passes in both modes; `loads-200` is added |
 | 5 | **Frame packets.** The render hook records into a packet; the packet is replayed into the renderer, still on the same thread. Batched instance draws. | No slower (recording moves, submit includes the replay) |
 | 6 | **The render thread and the two drivers.** The replay moves to the render thread behind the mailbox. `tick`, `start` and inline mode. | Lower `interval` as §13 says; `latency` within one frame of main |
 | 7 | **The component registry.** Runtime components, chunk queries, parallel queries, command buffers, typed Rust views. The determinism test. | `ecs-20k` no slower; `query-par-100k` faster with the pool than inline; world hashes match |
 | 8 | **The C API.** `crates/stickshift-capi` comes back with the `ss_` prefix, a cbindgen header, the hooks and every subsystem; `docs/C_API.md`; a C example; tests in C and an asyncio test in Python. | The C and Python tests pass in CI |
 | 9 | **Proof.** The bench drives its scenarios through C. | "No change" against Rust (§13) |
-| 10 | **Then, each with its C surface and tests:** parallel culling and encoding, parallel physics, animation, the film-look post-process, the language-model layer, Vulkan. | Per feature |
+| 10 | **Then, each with its C surface and tests:** parallel culling and encoding, parallel physics, animation, upscaling (MetalFX, FSR) and optional post effects such as grain and grading, the language-model layer, Vulkan. | Per feature |
 
 Steps 2 to 7 do not export C yet, but each writes its functions as core functions the `ss_`
 exports will wrap, with no Rust-only shortcuts.
