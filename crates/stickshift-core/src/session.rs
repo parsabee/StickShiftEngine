@@ -315,9 +315,10 @@ pub struct SettingsStore {
 enum Backing {
     /// `NSUserDefaults`: the standard user defaults, or a named suite.
     Defaults { suite: Option<String> },
-    /// An in-memory stand-in, so no test reads or writes real defaults.
+    /// An in-memory stand-in, so no test reads or writes real defaults. Shared
+    /// as a session is (across threads), so the session stays `Send` in tests.
     #[cfg(test)]
-    Memory(std::rc::Rc<std::cell::RefCell<tests::Saved>>),
+    Memory(std::sync::Arc<std::sync::Mutex<tests::Saved>>),
 }
 
 impl SettingsStore {
@@ -358,7 +359,7 @@ impl SettingsStore {
         match &self.backing {
             Backing::Defaults { suite } => platform::load_settings(suite.as_deref()),
             #[cfg(test)]
-            Backing::Memory(saved) => saved.borrow().load(),
+            Backing::Memory(saved) => tests::lock(saved).load(),
         }
     }
 
@@ -367,7 +368,7 @@ impl SettingsStore {
         match &self.backing {
             Backing::Defaults { suite } => platform::save_settings(suite.as_deref(), settings),
             #[cfg(test)]
-            Backing::Memory(saved) => saved.borrow_mut().save(settings),
+            Backing::Memory(saved) => tests::lock(saved).save(settings),
         }
     }
 
@@ -378,7 +379,7 @@ impl SettingsStore {
         match &self.backing {
             Backing::Defaults { suite } => platform::clear_settings(suite.as_deref()),
             #[cfg(test)]
-            Backing::Memory(saved) => saved.borrow_mut().clear(),
+            Backing::Memory(saved) => tests::lock(saved).clear(),
         }
     }
 }
@@ -398,6 +399,11 @@ enum Mark {
 /// A session owns the [`Loop`] (in [`lp`](Self::lp)) but not the game or the
 /// renderer: every method that runs the game takes both, as [`drive_frame`]
 /// does.
+///
+/// A session is `Send`: a host may build it on one thread and run it on
+/// another (the simulation thread of docs/THREADS_AND_C_API.md). A recording's
+/// movie is written on a thread of its own, so nothing tied to one thread
+/// lives in the session.
 pub struct Session {
     /// The engine loop: scene, input, camera, audio, graphics settings.
     pub lp: Loop,
@@ -428,6 +434,12 @@ pub struct Session {
     /// Whether the capture asked for at launch has been started.
     launch_capture_started: bool,
 }
+
+/// `Session` must stay `Send`: this fails to compile if a field stops being.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<Session>();
+};
 
 impl Session {
     /// A session over `lp`.
@@ -1036,6 +1048,7 @@ fn describe(settings: &GraphicsSettings) -> Vec<(&'static str, String)> {
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     use stickshift_math::glam::{Mat4, Vec3};
     use stickshift_math::Transform;
@@ -1075,11 +1088,18 @@ mod tests {
         }
     }
 
+    /// An in-memory store's contents, locked.
+    pub(super) fn lock(saved: &Mutex<Saved>) -> MutexGuard<'_, Saved> {
+        saved
+            .lock()
+            .expect("no test panics while holding the store")
+    }
+
     /// An in-memory store holding `codes`, and a handle to watch it.
-    fn memory_store(codes: [i64; 4]) -> (SettingsStore, Rc<RefCell<Saved>>) {
-        let saved = Rc::new(RefCell::new(Saved { codes, saves: 0 }));
+    fn memory_store(codes: [i64; 4]) -> (SettingsStore, Arc<Mutex<Saved>>) {
+        let saved = Arc::new(Mutex::new(Saved { codes, saves: 0 }));
         let store = SettingsStore {
-            backing: Backing::Memory(Rc::clone(&saved)),
+            backing: Backing::Memory(Arc::clone(&saved)),
         };
         (store, saved)
     }
@@ -1285,7 +1305,7 @@ mod tests {
         session: Session,
         game: Logging,
         renderer: Recording,
-        saved: Rc<RefCell<Saved>>,
+        saved: Arc<Mutex<Saved>>,
         log: Log,
         /// The test's monotonic clock, in nanoseconds.
         now: u64,
@@ -1353,11 +1373,11 @@ mod tests {
         }
 
         fn codes(&self) -> [i64; 4] {
-            self.saved.borrow().codes
+            lock(&self.saved).codes
         }
 
         fn saves(&self) -> u32 {
-            self.saved.borrow().saves
+            lock(&self.saved).saves
         }
 
         fn current(&self) -> GraphicsSettings {

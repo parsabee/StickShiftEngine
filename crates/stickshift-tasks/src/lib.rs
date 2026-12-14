@@ -16,9 +16,11 @@
 //! - [`HandleTable`] and [`Handle`]: 64-bit generational handles whose state
 //!   (pending, ready, failed) any thread can check without a lock, and that
 //!   are never reissued.
+//! - [`set_current_thread_priority`]: tell the scheduler what a thread the
+//!   engine starts itself is for, as the pools do for theirs.
 //!
-//! Nothing in the engine uses these yet; the steps after this one move work
-//! onto them.
+//! The video writer's thread is the first user; the steps after this one move
+//! more work onto them.
 
 #![deny(missing_docs)]
 
@@ -29,4 +31,5 @@ pub mod pools;
 
 pub use handles::{ContextTag, Handle, HandleError, HandleState, HandleTable, Kind, Slots};
 pub use pending::{pending, Completer, Pending, TaskError, TaskState};
+pub use platform::{set_current_thread_priority, Priority};
 pub use pools::{Job, Scope, Tasks, TasksConfig, TasksError};

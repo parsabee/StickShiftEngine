@@ -868,13 +868,15 @@ pub struct MetalRenderer {
 
     // Frame capture for recording (`capture_frame`): the pass that scales the
     // finished frame into the capture texture, the request latched for the
-    // next submit, that texture and its size, the ring of read-back slots, and
-    // which of them are in flight, oldest first.
+    // next submit, that texture and its size, the ring of read-back slots,
+    // which of them are in flight, oldest first, and the pixel buffers given
+    // back (`recycle_capture_buffer`) for the next frames taken.
     capture_pipeline_state: metal::RenderPipelineState,
     capture_request: Option<(u32, u32, f64)>,
     capture_texture: Option<(metal::Texture, u32, u32)>,
     capture_slots: Vec<CaptureSlot>,
     capture_in_flight: VecDeque<usize>,
+    capture_spares: Vec<Vec<u8>>,
 
     // The safe-area insets the host last set (`set_safe_area_insets`), in
     // drawable pixels: top, right, bottom, left. Zeros until then.
@@ -1634,6 +1636,7 @@ impl MetalRenderer {
             capture_texture: None,
             capture_slots: Vec::new(),
             capture_in_flight: VecDeque::new(),
+            capture_spares: Vec::new(),
             safe_area: [0.0; 4],
         })
     }
@@ -3687,9 +3690,13 @@ impl FrameRecorder for MetalRenderer {
             // bytes long, and the GPU has finished writing it: its frame's
             // completion handler set `done` (with release ordering, read here
             // with acquire) after the copy into it.
-            let bgra8 =
-                unsafe { std::slice::from_raw_parts(slot.buffer.contents().cast::<u8>(), len) }
-                    .to_vec();
+            let pixels =
+                unsafe { std::slice::from_raw_parts(slot.buffer.contents().cast::<u8>(), len) };
+            // A buffer given back, when there is one: a new one of a few
+            // megabytes costs fresh pages on every frame taken.
+            let mut bgra8 = self.capture_spares.pop().unwrap_or_default();
+            bgra8.clear();
+            bgra8.extend_from_slice(pixels);
             frames.push(CapturedFrame {
                 width: slot.width,
                 height: slot.height,
@@ -3713,6 +3720,15 @@ impl FrameRecorder for MetalRenderer {
             std::thread::sleep(Duration::from_millis(1));
         }
         self.take_captured_frames()
+    }
+
+    /// Keep a pixel buffer for the next frames taken: as many as a recording
+    /// has on their way to its movie at once (the read-back slots, and as many
+    /// again queued for the writer); more would only hold memory.
+    fn recycle_capture_buffer(&mut self, bgra8: Vec<u8>) {
+        if self.capture_spares.len() < 2 * CAPTURE_SLOTS {
+            self.capture_spares.push(bgra8);
+        }
     }
 }
 

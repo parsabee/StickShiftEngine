@@ -197,7 +197,7 @@ stickshift-engine/
 │   ├── stickshift-core          # app/lifecycle + platform (#[cfg])       (refactor)
 │   ├── stickshift-assets        # glTF + textures                         (new)
 │   ├── stickshift-audio         # kira wrapper: sounds/one-shots/loops    (new)
-│   ├── stickshift-video         # movie writer (AVFoundation H.264)       (new)
+│   ├── stickshift-video         # movie writer (AVFoundation H.264), own thread (new)
 │   └── stickshift-bench         # performance tool: scenarios + compare   (new)
 ├── docs/                   # architecture, design, guides, benchmarks
 └── scripts/                # preflight, doc-anchor check, GIF assembly, A/B benchmarks
@@ -243,8 +243,9 @@ A game implements `stickshift_core::Game`; the engine runs it the same way under
   `HostEvent`s and acts on the returned `Requests` (exit, full screen, the native menu). A host
   that owns its view does the same. Both drive `Session`, which runs `drive_frame`, so the frame
   cadence, the settings side effects and the clock are one implementation, not two that agree.
-- **The host drives.** Nothing in the engine owns a thread, a window or a timer. The winit runner
-  calls `Session::frame` on each redraw; another host calls it from its display link, and the
+- **The host drives.** The engine owns no window or timer, and the only threads it starts work
+  for the frame it is given (a recording's movie writer, §4e); the game itself runs on whichever
+  thread calls it. The winit runner calls `Session::frame` on each redraw; another host calls it from its display link, and the
   browser host from `requestAnimationFrame`, on the page's clock (`Clock::Timestamp`).
 - **The browser's rules.** The browser host keeps three of them. A page may start sound only in
   answer to the player, so its audio waits (`Audio::with_deferred_device`) for the first real key
@@ -451,17 +452,24 @@ until the run ends. It crosses the render seam as **pixels, never GPU types**:
   with every slot still holding an untaken frame is refused, and that frame skipped. A layer's
   drawables are display-only (`framebufferOnly`) until the first capture asks otherwise.
 - After the frame, the session takes the captures the GPU has finished (`take_captured_frames`)
-  and writes them to `stickshift-video`'s `VideoWriter`: AVFoundation's `AVAssetWriter`, the
-  system's H.264 encoder, taking frames in real time. A frame the encoder is not ready for within
-  a few milliseconds is dropped rather than waited for; frames carry their times, so a movie with
+  and hands them to `stickshift-video`'s `VideoThread`, which never waits: the movie is written on
+  a thread of its own (`ss-video`, background priority) by a `VideoWriter`, AVFoundation's
+  `AVAssetWriter`, the system's H.264 encoder, taking frames in real time. A frame that finds the
+  thread's queue full (three frames), or that the encoder is not ready for within a few
+  milliseconds, is dropped rather than waited for; frames carry their times, so a movie with
   dropped frames still plays at the game's pace.
+- Each frame's pixel buffer comes back from the writer's thread once written, and the session gives
+  it back to the renderer (`recycle_capture_buffer`), which copies the next capture into it: a
+  recording reuses a handful of buffers instead of allocating a frame's worth of memory per frame.
 - When the run ends, the windowed runner's `exiting` waits for the captures still on the GPU
-  (`finish_captures`), writes them, finishes the movie (only a finished movie plays) and reports it
-  on stderr.
+  (`finish_captures`), hands them over (waiting for room this time), finishes the movie (only a
+  finished movie plays) and reports it on stderr.
 
 `stickshift-video` is the only crate that binds AVFoundation, through the objc2 0.6 generation (the
 first to bind CoreMedia and CoreVideo), which the audio stack already builds; `stickshift-core`
 depends on it, with no windowing and no Metal, so a host that owns its view records the same way.
+AVFoundation's objects are not `Send`, so only the writer's thread touches them: a `Session` is
+`Send`, and a host can move it to another thread mid-recording.
 
 ### 4f. Diagnostics capture
 

@@ -122,3 +122,31 @@ fn finishing_waits_for_captures_still_on_the_gpu() {
     let times: Vec<f64> = r.finish_captures().iter().map(|f| f.time).collect();
     assert_eq!(times, [0.0, 1.0, 2.0]);
 }
+
+#[test]
+fn a_buffer_given_back_is_filled_by_the_next_capture() {
+    let Some(mut r) = renderer() else { return };
+    let (w, h) = (WIDTH / 2, HEIGHT / 2);
+    assert!(r.capture_frame(w, h, 0.0));
+    draw(&mut r);
+    r.submit();
+    let first = r.take_captured_frames().pop().expect("a capture");
+    let (memory, pixels) = (first.bgra8.as_ptr(), first.bgra8.clone());
+    r.recycle_capture_buffer(first.bgra8);
+
+    // The same frame again, captured into the buffer given back.
+    assert!(r.capture_frame(w, h, 1.0));
+    draw(&mut r);
+    r.submit();
+    let second = r.take_captured_frames().pop().expect("a capture");
+    assert_eq!(second.bgra8.as_ptr(), memory, "the buffer given back");
+    assert_eq!(second.bgra8, pixels, "holding the new frame, whole");
+
+    // A buffer of another size is resized to the frame.
+    r.recycle_capture_buffer(vec![7; 12]);
+    assert!(r.capture_frame(w, h, 2.0));
+    draw(&mut r);
+    r.submit();
+    let third = r.take_captured_frames().pop().expect("a capture");
+    assert_eq!(third.bgra8, pixels);
+}
